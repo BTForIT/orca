@@ -198,6 +198,7 @@ import {
   BotItemsCancel,
   BotItemsComment,
   BotItemsDone,
+  BotItemsIntegrationGrant,
   BotItemsLink,
   BotItemsList,
   BotItemsOwnerComment,
@@ -207,7 +208,8 @@ import {
   BotItemsOwnerSnooze,
   BotItemsOwnerStatus,
   BotItemsSet,
-  BotItemsShow
+  BotItemsShow,
+  BotItemsSync
 } from './bots-items-params'
 import {
   BotAccessDecide,
@@ -1401,6 +1403,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.cancel': BotItemsCancel,
   'bots.items.comment': BotItemsComment,
   'bots.items.done': BotItemsDone,
+  'bots.items.integration.grant': BotItemsIntegrationGrant,
   'bots.items.link': BotItemsLink,
   'bots.items.list': BotItemsList,
   'bots.items.owner.comment': BotItemsOwnerComment,
@@ -1411,6 +1414,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.items.owner.status': BotItemsOwnerStatus,
   'bots.items.set': BotItemsSet,
   'bots.items.show': BotItemsShow,
+  'bots.items.sync': BotItemsSync,
   'bots.kickoff.retry': BotChat,
   'bots.linear.members': BotLinearMembers,
   'bots.linear.setDefaultBot': BotLinearDefaultBot,

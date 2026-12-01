@@ -51,7 +51,8 @@ export const BOT_ITEM_WRITE_METHOD_NAMES = [
   'bots.items.comment',
   'bots.items.done',
   'bots.items.cancel',
-  'bots.items.link'
+  'bots.items.link',
+  'bots.items.integration.grant'
 ] as const
 
 /** Longer text is refused, so details go in a file the item links. */
@@ -172,7 +173,12 @@ export function botItemLinksOnePerChain(links: readonly BotItemLinkView[]): BotI
 export type BotItemActor =
   | { kind: 'bot'; botId: string; chatId: string }
   | { kind: 'owner'; device?: string }
-  | { kind: 'orca'; why: string }
+  | {
+      kind: 'orca'
+      why: string
+      /** A bot-authorized external integration, not an owner or chat speaking. */
+      integration?: { botId: string; source: string; deviceId: string }
+    }
 
 export const BOT_ITEM_EVENT_KINDS = [
   'made',

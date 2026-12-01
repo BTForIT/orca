@@ -110,6 +110,29 @@ function files(flags: Flags, cwd: string): { files?: string[] } {
 }
 
 export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
+  'bot item integration-grant': async ({ flags, client, json }) => {
+    const enabled = getRequiredStringFlag(flags, 'enabled')
+    if (enabled !== 'true' && enabled !== 'false') {
+      throw new RuntimeClientError('invalid_argument', '--enabled takes true or false.')
+    }
+    const result = await callBots<{
+      botId: string
+      source: string
+      deviceId: string
+      enabled: boolean
+    }>(client, 'bots.items.integration.grant', {
+      ...callerChat(),
+      source: getRequiredStringFlag(flags, 'source'),
+      deviceId: getRequiredStringFlag(flags, 'device'),
+      enabled: enabled === 'true'
+    })
+    printResult(
+      result,
+      json,
+      (value) =>
+        `${value.enabled ? 'Granted' : 'Revoked'} ${value.source} on device ${value.deviceId} for bot ${value.botId}`
+    )
+  },
   'bot item add': async (ctx) => {
     const { flags, cwd } = ctx
     const status = getOptionalStringFlag(flags, 'status')

@@ -120,7 +120,14 @@ const actorSchema: z.ZodType<BotItemActor, unknown> = lazyZodSchema(() =>
   z.discriminatedUnion('kind', [
     z.looseObject({ kind: z.literal('bot'), botId: z.string(), chatId: z.string() }),
     z.looseObject({ kind: z.literal('owner'), device: salvagedOptional('device', z.string()) }),
-    z.looseObject({ kind: z.literal('orca'), why: z.string() })
+    z.looseObject({
+      kind: z.literal('orca'),
+      why: z.string(),
+      integration: salvagedOptional(
+        'integration',
+        z.object({ botId: z.string(), source: z.string(), deviceId: z.string() })
+      )
+    })
   ])
 )
 

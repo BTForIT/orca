@@ -162,7 +162,11 @@ export class BotItemsTables {
     if (isOpenBotItemStatus(item.status)) {
       return
     }
-    if (actor.kind === 'bot' && item.status === 'canceled' && this.canceledByOwner(item.uid)) {
+    if (
+      (actor.kind === 'bot' || (actor.kind === 'orca' && actor.integration)) &&
+      item.status === 'canceled' &&
+      this.canceledByOwner(item.uid)
+    ) {
       throw new BotItemError(
         'item_closed',
         `Your owner canceled item ${item.number}, so ask them on the item (\`orca bot item comment ${item.number} --text "..."\`) before reopening it.`
@@ -277,7 +281,13 @@ export function assertBotItemOwnerWrite(
   actor: BotItemActor,
   reopenTo?: BotItemStatus
 ): void {
-  if (actor.kind === 'bot' && actor.botId !== item.ownerBotId) {
+  const botId =
+    actor.kind === 'bot'
+      ? actor.botId
+      : actor.kind === 'orca'
+        ? actor.integration?.botId
+        : undefined
+  if (botId !== undefined && botId !== item.ownerBotId) {
     throw new BotItemError(
       'not_owner',
       `Item ${item.number} belongs to another bot. Read it, or ask its bot.`

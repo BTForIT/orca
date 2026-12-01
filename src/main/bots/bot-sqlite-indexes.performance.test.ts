@@ -162,9 +162,9 @@ describe('bot SQLite partial/covering index query plans', () => {
     expect(waitingPlan.some((line) => /^SCAN items$/.test(line))).toBe(false)
   })
 
-  it('adds the covering status indexes to a shipped bot-items file without changing its version', () => {
+  it('adds the covering status indexes to the current bot-items schema without changing its version', () => {
     const db = new SyncDatabase(':memory:')
-    for (const [step, sql] of BOT_ITEMS_MIGRATIONS.slice(0, 4).entries()) {
+    for (const [step, sql] of BOT_ITEMS_MIGRATIONS.entries()) {
       db.exec(sql)
       db.exec(`PRAGMA user_version = ${step + 1}`)
     }
@@ -173,7 +173,7 @@ describe('bot SQLite partial/covering index query plans', () => {
       VALUES ('u_wait', 1, 'bot-1', 'home', '{"kind":"home"}', 'Wait', 'waiting', 1, 1, 100, 50, 100, 1)`)
 
     expect(migrateBotItems(db)).toBe(true)
-    expect(Number(db.pragma('user_version', { simple: true }))).toBe(4)
+    expect(Number(db.pragma('user_version', { simple: true }))).toBe(BOT_ITEMS_MIGRATIONS.length)
 
     const store = new BotItemsStore(db, false)
     disposables.push(store)

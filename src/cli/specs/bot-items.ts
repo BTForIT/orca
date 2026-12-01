@@ -13,6 +13,18 @@ export const BOT_ITEM_ASK_BOOLEAN_FLAGS = ['multi'] as const
 
 export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['bot', 'item', 'integration-grant'],
+    hidden: true,
+    summary: 'Grant or revoke an integration device access to synchronize your own items',
+    usage:
+      'orca bot item integration-grant --source <name> --device <id> --enabled true|false [--json]',
+    allowedFlags: [...WRITE_FLAGS, 'source', 'device', 'enabled'],
+    notes: [
+      "Only from the bot's own chat. Identify the existing, trusted runtime pairing device by its ID.",
+      'The grant only permits expected-version sync of this bot’s title, status and identified comments through bots.items.sync. Revoke with --enabled false.'
+    ]
+  },
+  {
     path: ['bot', 'item', 'add'],
     hidden: true,
     summary: 'Track a deliverable or a decision for your owner as an item',

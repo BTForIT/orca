@@ -13,6 +13,7 @@ import {
   mailsItemChat,
   type BotItemAddInput,
   type BotItemBotActor,
+  type BotItemIntegrationActor,
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
@@ -91,11 +92,12 @@ export class BotItemsEdits extends BotItemsReads {
     return this.transaction(() => this.applySet(uid, changes, actor, now))
   }
 
-  private applySet(
+  protected applySet(
     uid: string,
     changes: BotItemSetInput,
-    actor: BotItemBotActor,
-    now: number
+    actor: BotItemBotActor | BotItemIntegrationActor,
+    now: number,
+    externalCommentId?: string
   ): BotItemWriteOutcome {
     const item = this.requireItem(uid)
     this.requireOwnerWrite(item, actor, changes.status)
@@ -127,6 +129,7 @@ export class BotItemsEdits extends BotItemsReads {
         ? {
             ...botItemCommentData(commentText, changes.ask),
             ...images,
+            ...(externalCommentId ? { externalCommentId } : {}),
             ...(changes.ask && changes.askedInConversation
               ? { askedInConversation: changes.askedInConversation }
               : {})

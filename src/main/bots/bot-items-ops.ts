@@ -22,6 +22,8 @@ export const BOT_ITEMS_OPS = [
   'closes',
   'add',
   'set',
+  'syncGrant',
+  'sync',
   'comment',
   'close',
   'link',

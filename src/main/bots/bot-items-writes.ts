@@ -8,7 +8,7 @@ import {
 } from '../../shared/bots/bot-items'
 import type { BotRequestAsker } from '../../shared/bots/bot-acts-for'
 import { BotItemError } from './bot-item-error'
-import { BotItemsEdits } from './bot-items-edits'
+import { BotItemsSync } from './bot-items-sync'
 import { assertBotItemAttach } from './bot-items-tables'
 import {
   assertBotItemText,
@@ -26,7 +26,7 @@ import type { BotItemRecord } from './bot-items-schema'
 /** Orca's own wait: every worker on the item stopped on its agent's usage limit. */
 export const BOT_ITEM_USAGE_LIMIT_WAIT = 'usage-limit'
 
-export class BotItemsWrites extends BotItemsEdits {
+export class BotItemsWrites extends BotItemsSync {
   /** `images` were admitted and claimed on the host first; attachments alone make a comment. */
   comment(
     uid: string,

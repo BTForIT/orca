@@ -87,7 +87,15 @@ function actorOf(value: unknown): BotItemActor {
     const device = str(fields.device)
     return device ? { kind: 'owner', device } : { kind: 'owner' }
   }
-  return { kind: 'orca', why: str(fields?.why) ?? 'orca' }
+  const integration = record(fields?.integration)
+  const botId = str(integration?.botId)
+  const source = str(integration?.source)
+  const deviceId = str(integration?.deviceId)
+  return {
+    kind: 'orca',
+    why: str(fields?.why) ?? 'orca',
+    ...(botId && source && deviceId ? { integration: { botId, source, deviceId } } : {})
+  }
 }
 
 export function itemRecordOf(row: SqliteRow): BotItemRecord {

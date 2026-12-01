@@ -68,7 +68,9 @@ export function botItemChangeMail(
           ? 'Your other chat'
           : 'Another agent'
         : actor?.kind === 'orca'
-          ? 'Orca'
+          ? actor.integration
+            ? `Integration ${inlineUntrusted(actor.integration.source)}`
+            : 'Orca'
           : null
   const lines = changes.flatMap((change) => {
     const what = changeWords(change.event)

@@ -126,6 +126,16 @@ export const BOT_ITEMS_MIGRATIONS: readonly string[] = [
   DROP TABLE item_links;
   ALTER TABLE item_links_next RENAME TO item_links;
   CREATE INDEX idx_item_links_ref ON item_links(kind, ref);
+  `,
+  `
+  CREATE TABLE item_sync_grants (
+    bot_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    granted_chat_id TEXT NOT NULL,
+    granted_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, source)
+  );
   `
 ]
 

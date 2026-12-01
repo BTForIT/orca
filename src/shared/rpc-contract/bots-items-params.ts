@@ -82,6 +82,46 @@ export const BotItemsComment = lazyZodSchema(() =>
     .refine((value) => value.text.trim() || value.files?.length, 'Missing --text or --file')
 )
 
+const IntegrationSource = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9._:-]+$/)
+const IntegrationId = z.string().min(1).max(128)
+
+/** A verified bot chat may delegate only its own item's narrowly scoped integration writes. */
+export const BotItemsIntegrationGrant = lazyZodSchema(() =>
+  z.strictObject({
+    ...Caller,
+    source: IntegrationSource,
+    deviceId: IntegrationId,
+    enabled: z.boolean()
+  })
+)
+
+/** The device is derived from authenticated transport metadata, never from these parameters. */
+export const BotItemsSync = lazyZodSchema(() =>
+  z
+    .strictObject({
+      botId: IntegrationId,
+      source: IntegrationSource,
+      uid: IntegrationId,
+      expectedVersion: z.number().int().positive(),
+      title: OptionalString,
+      status: z.enum(['planned', 'working', 'waiting', 'done', 'canceled']).optional(),
+      note: OptionalString,
+      reason: OptionalString,
+      comment: z
+        .strictObject({ id: z.string().min(1).max(512), text: z.string().min(1) })
+        .optional()
+    })
+    .refine(
+      (value) =>
+        value.title !== undefined || value.status !== undefined || value.comment !== undefined,
+      'No item change supplied.'
+    )
+)
+
 export const BotItemsDone = lazyZodSchema(() =>
   z.object({ ...Caller, item: Item, note: OptionalString })
 )

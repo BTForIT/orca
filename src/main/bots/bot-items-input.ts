@@ -15,6 +15,18 @@ import type { BotItemMadeBy, BotItemRecord, BotItemSource } from './bot-items-sc
 /** A bot writing from one of its own chats; the author is always the caller's bot. */
 export type BotItemBotActor = Extract<BotItemActor, { kind: 'bot' }>
 
+export type BotItemIntegrationActor = {
+  kind: 'orca'
+  why: 'item-sync'
+  integration: { botId: string; source: string; deviceId: string }
+}
+
+/** Narrow external write; no chat, attachment, link, question or owner-only mutation. */
+export type BotItemSyncInput = Pick<BotItemSetInput, 'title' | 'status' | 'note' | 'reason'> & {
+  expectedVersion: number
+  comment?: { id: string; text: string }
+}
+
 export type BotItemOwnerActor = Extract<BotItemActor, { kind: 'owner' }>
 
 export type BotItemLinkInput = { kind: BotItemLinkKind; ref: string }
@@ -170,7 +182,11 @@ export function botItemsStoreFile(userDataPath: string): string {
 
 /** Any change the item's own chat didn't make mails that chat. */
 export function mailsItemChat(item: BotItemRecord, actor: BotItemActor): boolean {
-  return actor.kind === 'owner' || (actor.kind === 'bot' && actor.chatId !== item.chatId)
+  return (
+    actor.kind === 'owner' ||
+    (actor.kind === 'bot' && actor.chatId !== item.chatId) ||
+    (actor.kind === 'orca' && actor.integration !== undefined)
+  )
 }
 
 export function linkWords(link: BotItemLinkInput): string {
