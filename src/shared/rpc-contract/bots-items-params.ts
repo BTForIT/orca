@@ -95,7 +95,8 @@ export const BotItemsIntegrationGrant = lazyZodSchema(() =>
     ...Caller,
     source: IntegrationSource,
     deviceId: IntegrationId,
-    enabled: z.boolean()
+    enabled: z.boolean(),
+    linkOrigin: z.string().min(1).max(2048).optional()
   })
 )
 
@@ -111,14 +112,26 @@ export const BotItemsSync = lazyZodSchema(() =>
       status: z.enum(['planned', 'working', 'waiting', 'done', 'canceled']).optional(),
       note: OptionalString,
       reason: OptionalString,
+      linkUrl: z.string().min(1).max(4096).optional(),
       comment: z
         .strictObject({ id: z.string().min(1).max(512), text: z.string().min(1) })
         .optional()
     })
     .refine(
       (value) =>
-        value.title !== undefined || value.status !== undefined || value.comment !== undefined,
+        value.title !== undefined ||
+        value.status !== undefined ||
+        value.comment !== undefined ||
+        value.linkUrl !== undefined,
       'No item change supplied.'
+    )
+    .refine(
+      (value) =>
+        value.linkUrl === undefined ||
+        [value.title, value.status, value.note, value.reason, value.comment].every(
+          (entry) => entry === undefined
+        ),
+      'An integration URL attach is a separate conditional write.'
     )
 )
 

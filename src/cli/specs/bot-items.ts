@@ -17,11 +17,12 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
     hidden: true,
     summary: 'Grant or revoke an integration device access to synchronize your own items',
     usage:
-      'orca bot item integration-grant --source <name> --device <id> --enabled true|false [--json]',
-    allowedFlags: [...WRITE_FLAGS, 'source', 'device', 'enabled'],
+      'orca bot item integration-grant --source <name> --device <id> --enabled true|false [--link-origin <https-origin>] [--json]',
+    allowedFlags: [...WRITE_FLAGS, 'source', 'device', 'enabled', 'link-origin'],
     notes: [
       "Only from the bot's own chat. Identify the existing, trusted runtime pairing device by its ID.",
-      'The grant only permits expected-version sync of this bot’s title, status and identified comments through bots.items.sync. Revoke with --enabled false.'
+      'The grant only permits expected-version sync of this bot’s title, status and identified comments through bots.items.sync. Revoke with --enabled false.',
+      '--link-origin separately permits conditional URL links only to that HTTPS origin; file, worker, automation and PR links are never granted.'
     ]
   },
   {

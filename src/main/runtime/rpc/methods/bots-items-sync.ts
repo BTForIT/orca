@@ -36,14 +36,15 @@ export const BOT_ITEM_SYNC_METHODS = [
     params: BotItemsIntegrationGrant,
     handler: async (params, context) => {
       const writer = writerOf(params, context)
-      await context.runtime.botItems
+      const linkOrigin = await context.runtime.botItems
         .store()
-        .syncGrant(writer.actor, params.source, params.deviceId, params.enabled)
+        .syncGrant(writer.actor, params.source, params.deviceId, params.enabled, params.linkOrigin)
       return {
         botId: writer.bot.id,
         source: params.source,
         deviceId: params.deviceId,
-        enabled: params.enabled
+        enabled: params.enabled,
+        linkOrigin
       }
     }
   }),

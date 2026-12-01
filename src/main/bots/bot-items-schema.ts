@@ -136,6 +136,9 @@ export const BOT_ITEMS_MIGRATIONS: readonly string[] = [
     granted_at INTEGER NOT NULL,
     PRIMARY KEY (bot_id, source)
   );
+  `,
+  `
+  ALTER TABLE item_sync_grants ADD COLUMN link_origin TEXT;
   `
 ]
 

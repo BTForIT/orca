@@ -37,6 +37,13 @@ describe('item sync principal and payload', () => {
       title: 'New'
     }
     expect(BotItemsSync.safeParse(payload).success).toBe(true)
+    expect(
+      BotItemsSync.safeParse({
+        ...payload,
+        title: undefined,
+        linkUrl: 'https://tasks.example.test/?task=1'
+      }).success
+    ).toBe(true)
     for (const invalid of [
       { ...payload, expectedVersion: undefined },
       { ...payload, expectedVersion: 0 },
@@ -45,6 +52,7 @@ describe('item sync principal and payload', () => {
       { ...payload, status: 'needs_you' },
       { ...payload, description: 'outside scope' },
       { ...payload, links: [] },
+      { ...payload, linkUrl: 'https://tasks.example.test/?task=1' },
       { ...payload, title: undefined }
     ]) {
       expect(BotItemsSync.safeParse(invalid).success).toBe(false)

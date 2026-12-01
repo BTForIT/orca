@@ -10,7 +10,7 @@ const COMMENT = { id: 'external-comment-123', text: 'The external commitment cha
 
 it('migrates an existing item database with no default grant', () => {
   const db = new SyncDatabase(':memory:')
-  for (const [step, sql] of BOT_ITEMS_MIGRATIONS.slice(0, -1).entries()) {
+  for (const [step, sql] of BOT_ITEMS_MIGRATIONS.slice(0, -2).entries()) {
     db.exec(sql)
     db.exec(`PRAGMA user_version = ${step + 1}`)
   }
@@ -185,5 +185,78 @@ describe('conditional item synchronization', () => {
     ).toThrow(error('item_closed'))
     expect(store.showRows(uid, 0, 100)).toEqual(before)
     expect(store.owedMail(0)).toEqual(mail)
+  })
+
+  it('grants only conditional source-origin HTTPS URL links and writes the native link event once', () => {
+    const linkUrl = 'https://tasks.example.test/?task=external-task'
+    const expectedVersion = store.get(uid)!.version
+    const before = store.showRows(uid, 0, 100)
+    store.syncGrant(BOT, PRINCIPAL.source, PRINCIPAL.deviceId, true)
+    expect(() => store.sync(uid, { expectedVersion, linkUrl }, PRINCIPAL)).toThrow(
+      error('not_owner')
+    )
+    expect(() =>
+      store.syncGrant(BOT, PRINCIPAL.source, PRINCIPAL.deviceId, true, 'https://tasks.example.test')
+    ).toThrow(error('not_owner'))
+    store.syncGrant(BOT, PRINCIPAL.source, PRINCIPAL.deviceId, false)
+    expect(() =>
+      store.syncGrant(
+        BOT,
+        PRINCIPAL.source,
+        PRINCIPAL.deviceId,
+        true,
+        'https://tasks.example.test/path'
+      )
+    ).toThrow(error('invalid_argument'))
+    expect(
+      store.syncGrant(BOT, PRINCIPAL.source, PRINCIPAL.deviceId, true, 'https://tasks.example.test')
+    ).toBe('https://tasks.example.test')
+    for (const wrong of [
+      'http://tasks.example.test/?task=external-task',
+      'https://other.example.test/',
+      'https://user@tasks.example.test/',
+      'file:///tmp/item',
+      'dispatch:ctx_test'
+    ]) {
+      expect(() => store.sync(uid, { expectedVersion, linkUrl: wrong }, PRINCIPAL)).toThrow(
+        error('not_owner')
+      )
+    }
+    expect(() => store.sync(uid, { expectedVersion, linkUrl, title: 'Mixed' }, PRINCIPAL)).toThrow(
+      error('invalid_argument')
+    )
+    expect(() => store.sync(otherUid, { expectedVersion, linkUrl }, PRINCIPAL)).toThrow(
+      error('not_owner')
+    )
+    expect(store.showRows(uid, 0, 100)).toEqual(before)
+    expect(store.links(uid)).toEqual([])
+    const mailBefore = store.owedMail(0)
+    const outcome = store.sync(uid, { expectedVersion, linkUrl }, PRINCIPAL)
+    expect(store.links(uid)).toMatchObject([{ kind: 'url', ref: linkUrl }])
+    expect(store.events(uid, outcome.eventId! - 1, 1)[0]).toMatchObject({
+      kind: 'linked',
+      actor: { kind: 'orca', why: 'item-sync', integration: PRINCIPAL },
+      data: { links: [`url:${linkUrl}`] }
+    })
+    expect(store.owedMail(mailBefore.through ?? 0).mails).toMatchObject([
+      { chatId: BOT.chatId, changes: [{}] }
+    ])
+    expect(() => store.sync(uid, { expectedVersion, linkUrl }, PRINCIPAL)).toThrow(
+      error('item_changed')
+    )
+    expect(
+      store.sync(uid, { expectedVersion: store.get(uid)!.version, linkUrl }, PRINCIPAL)
+    ).toMatchObject({ unchanged: true, eventId: null })
+    store.set(uid, { status: 'done' }, BOT)
+    expect(() =>
+      store.sync(
+        uid,
+        {
+          expectedVersion: store.get(uid)!.version,
+          linkUrl: 'https://tasks.example.test/?task=another'
+        },
+        PRINCIPAL
+      )
+    ).toThrow(error('item_closed'))
   })
 })

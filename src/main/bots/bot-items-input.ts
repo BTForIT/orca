@@ -25,6 +25,8 @@ export type BotItemIntegrationActor = {
 export type BotItemSyncInput = Pick<BotItemSetInput, 'title' | 'status' | 'note' | 'reason'> & {
   expectedVersion: number
   comment?: { id: string; text: string }
+  /** A separate, conditional HTTPS URL attach to the granted source origin. */
+  linkUrl?: string
 }
 
 export type BotItemOwnerActor = Extract<BotItemActor, { kind: 'owner' }>

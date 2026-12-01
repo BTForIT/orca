@@ -120,17 +120,19 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
       source: string
       deviceId: string
       enabled: boolean
+      linkOrigin: string | null
     }>(client, 'bots.items.integration.grant', {
       ...callerChat(),
       source: getRequiredStringFlag(flags, 'source'),
       deviceId: getRequiredStringFlag(flags, 'device'),
-      enabled: enabled === 'true'
+      enabled: enabled === 'true',
+      ...optional('linkOrigin', getOptionalStringFlag(flags, 'link-origin'))
     })
     printResult(
       result,
       json,
       (value) =>
-        `${value.enabled ? 'Granted' : 'Revoked'} ${value.source} on device ${value.deviceId} for bot ${value.botId}`
+        `${value.enabled ? 'Granted' : 'Revoked'} ${value.source} on device ${value.deviceId} for bot ${value.botId}${value.linkOrigin ? ` (URL origin ${value.linkOrigin})` : ''}`
     )
   },
   'bot item add': async (ctx) => {
