@@ -93,7 +93,7 @@ export function attachNodeWebSocketLifecycle(args: {
   args.heartbeat.noteAlive(ws)
   if (args.heartbeatConnections.size === 1) {
     // Pre-auth timeout owns unauthenticated sockets; start probes after E2EE binds identity to avoid handshake control frames.
-    args.heartbeat.start(() => args.clientIds.keys())
+    args.heartbeat.start(() => args.clientIds)
   }
 }
 

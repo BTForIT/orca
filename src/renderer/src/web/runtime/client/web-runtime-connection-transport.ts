@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import type { PairedRuntimeConnection } from '../../../../../shared/remote-runtime/pairing/paired-runtime-connection'
 import { withReconnectJitter } from '../../../../../shared/network/reconnect-jitter'
 import { WebRuntimeConnectionHeartbeat } from './web-runtime-connection-heartbeat'
@@ -254,7 +255,10 @@ export class WebRuntimeConnectionTransport {
     return true
   }
 
-  waitForConnected(timeoutMs = 30_000, signal?: AbortSignal): Promise<void> {
+  waitForConnected(
+    timeoutMs = REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
+    signal?: AbortSignal
+  ): Promise<void> {
     return this.connectionWaiters.wait(timeoutMs, signal)
   }
 

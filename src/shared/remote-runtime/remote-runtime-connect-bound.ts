@@ -1,9 +1,7 @@
+import { REMOTE_RUNTIME_CONNECT_TIMEOUT_MS } from './remote-runtime-timeouts'
 import type { ClientOptions } from 'ws'
 
-/** Bound silent Node WebSocket connects before the whole-RPC timeout (15s, or 60s in the CLI).
- * Node resets this inactivity timer on connect and response chunks; it is not a wall-clock budget.
- * Matches the browser’s 12s value, whose timer is wall-clock. */
-export const REMOTE_RUNTIME_CONNECT_TIMEOUT_MS = 12_000
+// Node resets handshakeTimeout on connect and response chunks. Browser and mobile use wall-clock deadlines.
 
 /** The `ws` message for an elapsed `handshakeTimeout`; matched, never thrown by us. */
 export const WS_HANDSHAKE_TIMEOUT_MESSAGE = 'Opening handshake has timed out'

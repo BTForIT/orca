@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_LIVENESS_GRACE_MS } from '../remote-runtime-timeouts'
 import type { RuntimeRpcResponse } from '../rpc/runtime-rpc-envelope'
 
 // Why: ws pings prove only the nearest hop and the host's socket layer. A relay, proxy or a runtime whose
@@ -5,7 +6,7 @@ import type { RuntimeRpcResponse } from '../rpc/runtime-rpc-envelope'
 // This probe needs the runtime itself to decrypt, dispatch and answer one cheap request.
 export const SHARED_CONTROL_APP_HEARTBEAT_INTERVAL_MS = 30_000
 // Above the 25s ws liveness window, so a dropped link is reported as a transport loss, not a stuck runtime.
-export const SHARED_CONTROL_APP_HEARTBEAT_TIMEOUT_MS = 30_000
+export const SHARED_CONTROL_APP_HEARTBEAT_TIMEOUT_MS = REMOTE_RUNTIME_LIVENESS_GRACE_MS
 
 export type SharedControlAppHeartbeatOptions = {
   intervalMs?: number

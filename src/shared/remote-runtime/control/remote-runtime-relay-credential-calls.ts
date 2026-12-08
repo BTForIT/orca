@@ -1,10 +1,10 @@
 import { unrefTimer } from '../../timers/unref-timer'
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../remote-runtime-timeouts'
 import { isRpcResponse, type RpcResponse } from '../rpc/rpc-response-shape'
 import type { RelayRequestPort } from '../relay/client/relay-resume-credential'
 
 // Calls a Relay link makes for its own credential, kept out of the connection's id space.
 const CREDENTIAL_CALL_PREFIX = 'relay-credential-'
-const CREDENTIAL_CALL_TIMEOUT_MS = 30_000
 
 type PendingCall = { resolve: (response: RpcResponse) => void; fail: (error: Error) => void }
 
@@ -25,7 +25,7 @@ export function createRelayCredentialCalls(
         const timer = setTimeout(() => {
           pending.delete(id)
           reject(new Error(`${method} timed out`))
-        }, CREDENTIAL_CALL_TIMEOUT_MS)
+        }, REMOTE_RUNTIME_REQUEST_TIMEOUT_MS)
         unrefTimer(timer)
         const settle = (): void => {
           clearTimeout(timer)

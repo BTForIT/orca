@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../remote-runtime-timeouts'
 import {
   runtimeHostStatusBlockedReason,
   runtimeHostStatusError,
@@ -7,7 +8,6 @@ import {
 } from './runtime-host-status'
 
 const RETRY_DELAYS_MS = [3_000, 6_000, 12_000, 30_000, 60_000]
-const REQUEST_TIMEOUT_MS = 15_000
 let publicationSequence = 0
 
 type Waiter = {
@@ -140,7 +140,7 @@ export class RuntimeHostStatusOwner {
               : 'Timed out waiting for the remote Orca runtime.'
           )
         )
-      }, options.timeoutMs ?? REQUEST_TIMEOUT_MS)
+      }, options.timeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS)
       const waiter: Waiter = {
         resolve,
         cleanup: () => {

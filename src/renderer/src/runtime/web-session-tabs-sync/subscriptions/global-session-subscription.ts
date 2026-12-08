@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import { getRuntimeEnvironmentRevision } from '../../rpc/environment-revisions/runtime-environment-revision'
 import { clearWebSessionCloseIntentsForOwner } from '../closing/web-session-close-intent'
 import { clearWebSessionFocusIntentsForOwner } from '../navigation/web-session-focus-intent'
@@ -141,7 +142,7 @@ export function installGlobalSessionTabsSubscriptions({
             selector: environmentId,
             method: 'session.tabs.subscribeAll',
             params: {},
-            timeoutMs: 15_000,
+            timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
             expectedEnvironmentPairingRevision
           },
           {

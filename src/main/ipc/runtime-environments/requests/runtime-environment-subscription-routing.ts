@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../shared/remote-runtime/remote-runtime-timeouts'
 import { throwIfSignalAborted } from '../../../../shared/concurrency/abort-signal-reason'
 import { RemoteRuntimeClientError } from '../../../../shared/remote-runtime/remote-runtime-client-error'
 import { getPreferredPairedRuntimeConnection } from '../../../../shared/remote-runtime/host-catalog/runtime-environments'
@@ -27,7 +28,6 @@ import {
 } from './runtime-environment-support-routing'
 import { prepareSharedHostOutboundParams } from '../shared-host-folder-scope'
 
-const DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS = 15_000
 // A browser pane on a host's page or dev server is use the host's idle probes cannot see.
 const HOLDING_STREAMS: ReadonlySet<string> = new Set([
   'browser.screencast',
@@ -80,7 +80,7 @@ export async function subscribeRuntimeEnvironment(
             environment,
             method: CLAIM_LEGACY_JOURNAL_RETIREMENT,
             params,
-            timeoutMs: DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS,
+            timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
             expectedRuntimeId: runtimeId,
             expectedPairingRevision: environment.pairingRevision,
             idlePassive: true,
@@ -121,7 +121,7 @@ export async function subscribeRuntimeEnvironment(
   }
   const pairedConnection = getPreferredPairedRuntimeConnection(environment)
   openRelayHostLink(environment.id, pairedConnection)
-  const effectiveTimeoutMs = timeoutMs ?? DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS
+  const effectiveTimeoutMs = timeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
   let markedUsed = false
   const markUsedOnce = (runtimeId: string): void => {
     // A relayed stream's answers carry its WSL host's runtime, never the paired machine's.

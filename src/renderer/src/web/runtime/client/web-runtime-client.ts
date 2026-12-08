@@ -83,8 +83,8 @@ export class WebRuntimeClient {
         ...status,
         persistent: true,
         request: (signal) =>
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: status.get replies with RuntimeStatus.
           this.transport.call('status.get', undefined, {
-            timeoutMs: 15_000,
             signal
           }) as Promise<RuntimeHostStatusResponse>,
         verified: (response) => {

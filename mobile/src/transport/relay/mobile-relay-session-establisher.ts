@@ -238,7 +238,7 @@ export class MobileRelaySessionEstablisher {
             unsubExternal?.()
           }
         }
-        await waitForAuthenticated(session, 12_000, aborted, subscribeAbort)
+        await waitForAuthenticated(session, undefined, aborted, subscribeAbort)
         if (aborted()) {
           throw new Error('migration superseded')
         }

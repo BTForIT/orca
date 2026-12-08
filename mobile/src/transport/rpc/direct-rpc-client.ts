@@ -16,7 +16,6 @@ import type { RpcClientSocketSession } from './rpc-client-socket-session'
 import { RpcClientStreamRegistry } from './rpc-client-stream-registry'
 import {
   DECISIVE_PROBE_TIMEOUT_MS,
-  LAN_RESUME_PROBE_TIMEOUT_MS,
   livenessProbeFrame,
   LIVENESS_REQUEST_ID_PREFIX,
   RpcSessionLivenessWatchdog
@@ -175,10 +174,7 @@ export class DirectRpcClient implements RpcClient {
     if (state === 'connected') {
       if (this.livenessSession && reason === 'app-resume') {
         this.reconnect.noteConnectedAppResume()
-        this.liveness.probeAfterBackground(
-          this.livenessSession,
-          this.tailnetEndpoint ? DECISIVE_PROBE_TIMEOUT_MS : LAN_RESUME_PROBE_TIMEOUT_MS
-        )
+        this.liveness.probeAfterBackground(this.livenessSession)
       } else if (this.livenessSession) {
         const networkChange = reason === 'network-change'
         this.liveness.probeNow(

@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import { withRemoteRuntimeTailscaleHint } from '../../../../../shared/remote-runtime/remote-runtime-tailscale-hint'
 import type { WebRuntimeConnectionState } from './web-runtime-connection-frame-router'
 
@@ -13,7 +14,7 @@ export class WebRuntimeConnectionWaiters {
 
   constructor(private readonly options: WebRuntimeConnectionWaiterOptions) {}
 
-  wait(timeoutMs = 30_000, signal?: AbortSignal): Promise<void> {
+  wait(timeoutMs = REMOTE_RUNTIME_REQUEST_TIMEOUT_MS, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) {
       return Promise.reject(signal.reason)
     }

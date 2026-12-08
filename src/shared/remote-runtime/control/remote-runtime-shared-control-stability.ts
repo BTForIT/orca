@@ -1,3 +1,5 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../remote-runtime-timeouts'
+import { PAIRED_E2EE_HANDSHAKE_DEADLINE_MS } from '../e2ee/paired-e2ee-handshake-deadline'
 import { unrefTimer } from '../../timers/unref-timer'
 import type { RuntimeRpcResponse } from '../rpc/runtime-rpc-envelope'
 import { remoteRuntimeUnavailableError } from '../requests/remote-runtime-request-frames'
@@ -10,8 +12,9 @@ import type {
 } from './remote-runtime-shared-control-types'
 
 /** Bounds OPEN→ready: pongs prove transport only, so a socket that never readies must still be retired (#37330).
- * Well above the host's 10s pre-auth reaper and one 15s caller wait, so a slow older host is not cut off. */
-const SHARED_CONTROL_READY_DEADLINE_MS = 30_000
+ * Allows time for the handshake and the readiness request. */
+const SHARED_CONTROL_READY_DEADLINE_MS =
+  PAIRED_E2EE_HANDSHAKE_DEADLINE_MS + REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
 
 export function scheduleSharedControlStableReset(args: {
   delayMs: number

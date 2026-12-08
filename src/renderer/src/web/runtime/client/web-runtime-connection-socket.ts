@@ -1,3 +1,5 @@
+import { PAIRED_E2EE_HANDSHAKE_DEADLINE_MS } from '../../../../../shared/remote-runtime/e2ee/paired-e2ee-handshake-deadline'
+import { REMOTE_RUNTIME_CONNECT_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import type { WebRuntimeConnectionTransport } from './web-runtime-connection-transport'
 import type {
   WebRuntimeConnectionLifecycle,
@@ -32,7 +34,7 @@ export function installWebRuntimeSocket({
   assertCurrent?: () => void
 }): void {
   owner.setState('connecting')
-  timers.arm('connect', 12_000, () => {
+  timers.arm('connect', REMOTE_RUNTIME_CONNECT_TIMEOUT_MS, () => {
     if (owner.ws === socket && socket.readyState === WebSocket.CONNECTING) {
       socket.close()
       owner.handleSocketClosed(socket)
@@ -48,7 +50,7 @@ export function installWebRuntimeSocket({
     const handshake = auth.createHandshake(plan)
     owner.handshake = handshake
     socket.send(handshake.helloText())
-    timers.arm('handshake', 10_000, () => {
+    timers.arm('handshake', PAIRED_E2EE_HANDSHAKE_DEADLINE_MS, () => {
       if (owner.ws === socket && (owner.state === 'handshaking' || owner.state === 'migrating')) {
         socket.close()
         owner.handleSocketClosed(socket)

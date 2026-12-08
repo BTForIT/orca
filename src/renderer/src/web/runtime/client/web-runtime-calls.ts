@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import {
   RuntimeConnectionChangedBeforeSendError,
   unwrapRuntimeRpcResult
@@ -236,7 +237,11 @@ export function withRuntimeWorktreeOwner<T extends Worktree>(
 }
 
 export async function getRemoteRuntimeStatus(): Promise<RuntimeStatus> {
-  return callRuntimeResult<RuntimeStatus>('status.get', undefined, 15_000)
+  return callRuntimeResult<RuntimeStatus>(
+    'status.get',
+    undefined,
+    REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
+  )
 }
 
 export function pinnedWebSubscriptionOptions(

@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import {
   captureBrowserInitializationDelivery,
   recordBrowserInitializationReceipt
@@ -52,7 +53,7 @@ export function loadInitialWebSessionTabs({
       selector: environmentId,
       method: 'session.tabs.listAll',
       params: {},
-      timeoutMs: 15_000,
+      timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
       expectedEnvironmentPairingRevision
     })
     .then(async (response: RuntimeRpcResponse<unknown>) => {

@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_LIVENESS_GRACE_MS } from '../../../../src/shared/remote-runtime/remote-runtime-timeouts'
 import {
   defaultCancelTimer,
   defaultScheduleTimer,
@@ -5,13 +6,11 @@ import {
 } from '../../platform/timer-scheduler'
 
 export const LIVENESS_IDLE_MS = 20_000
-export const LIVENESS_PROBE_TIMEOUT_MS = 8_000
 export const MISSED_PROBE_LIMIT = 3
+export const LIVENESS_PROBE_TIMEOUT_MS = REMOTE_RUNTIME_LIVENESS_GRACE_MS / MISSED_PROBE_LIMIT
 export const LIVENESS_REQUEST_ID_PREFIX = 'mobile-liveness-'
-// One miss ends a session already suspected dead; long enough for radio wake and TCP retransmit before redial.
-export const DECISIVE_PROBE_TIMEOUT_MS = 4_000
-// LAN replies in <50ms; bound half-open post-background LAN sockets well inside the 5s calm window.
-export const LAN_RESUME_PROBE_TIMEOUT_MS = 1_500
+export const DECISIVE_PROBE_TIMEOUT_MS = REMOTE_RUNTIME_LIVENESS_GRACE_MS
+export const SUSPECT_CONNECTION_IDLE_MS = 4_000
 
 // Older desktops ignore the probe flag and answer the full status; either reply proves liveness.
 export function livenessProbeFrame(id: string): { id: string; method: string; params: object } {
@@ -96,7 +95,7 @@ export class RpcSessionLivenessWatchdog {
     }
   }
 
-  // A decisive probe ends the session quickly when suspension or a network handoff may have killed the link.
+  // A decisive probe starts immediately after an event that may have interrupted the link.
   probeNow = (
     identity: RpcSessionIdentity,
     decisiveTimeoutMs: number | null = null,
@@ -159,20 +158,20 @@ export class RpcSessionLivenessWatchdog {
     this.lastVoluntaryProbeAt = now
     if (decisive) {
       this.lastDecisiveProbeAt = now
-      // A decisive check replacing an idle probe starts its own miss budget (e.g. Tailscale 2x4s roam).
+      // A decisive check replacing an idle probe starts its own miss budget.
       this.missedProbes = 0
     }
     this.startProbe(identity, decisiveTimeoutMs, decisiveMissedLimit)
   }
 
-  // For a caller that stopped hearing back: a session heard from within the window is not suspect, no foreground rate limit applies, and a tolerant probe already running is cut short.
+  // Probe on behalf of a waiting caller as soon as the connection goes quiet.
   probeCurrentDecisively(): void {
     const identity = this.identity
     const decisiveRunning = this.probeId !== null && this.activeDecisiveTimeoutMs !== null
     if (
       identity &&
       !decisiveRunning &&
-      this.now() - this.lastInboundAt >= DECISIVE_PROBE_TIMEOUT_MS
+      this.now() - this.lastInboundAt >= SUSPECT_CONNECTION_IDLE_MS
     ) {
       this.startProbe(identity, DECISIVE_PROBE_TIMEOUT_MS)
     }
@@ -258,7 +257,7 @@ export class RpcSessionLivenessWatchdog {
     }
     const timeoutMs = decisiveTimeoutMs ?? this.probeTimeoutMs
     const elapsedMs = this.now() - sentAt
-    // Keep at least 2s of JS-stall slack so shorter LAN resume probes are not discarded on hydration stalls.
+    // Keep at least 2s of slack for probes with a short explicit deadline.
     if (elapsedMs < 0 || elapsedMs > Math.max(timeoutMs * 1.5, timeoutMs + 2_000)) {
       console.log('[net] activity-probe unfair window skipped', {
         transport: this.options.transport,

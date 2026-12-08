@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RuntimeMobileSessionTabsResult } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { isRuntimeSubscriptionReplayResponse } from '../../../../../shared/remote-runtime/rpc/runtime-subscription-replay'
@@ -226,7 +227,7 @@ export function installActiveSessionTabsSubscription({
             selector: environmentId,
             method: 'session.tabs.subscribe',
             params: { worktree: toRuntimeWorktreeSelector(activeWorktreeId) },
-            timeoutMs: 15_000,
+            timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
             expectedEnvironmentPairingRevision: activeWorktreeRuntimePairingRevision
           },
           {

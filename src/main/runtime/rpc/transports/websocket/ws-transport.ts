@@ -1,3 +1,4 @@
+import { PAIRED_E2EE_HANDSHAKE_DEADLINE_MS } from '../../../../../shared/remote-runtime/e2ee/paired-e2ee-handshake-deadline'
 // WebSocket transport letting mobile clients reach the Orca runtime over LAN (ws://); auth is per-device tokens, and E2EE runs above this layer.
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http'
 import type { Socket } from 'node:net'
@@ -12,7 +13,10 @@ import {
   type WebSocketConnectionCloseHandler,
   type WebSocketMessageHandler
 } from './node-websocket-lifecycle'
-import { RemoteRuntimeServerHeartbeat } from './remote-runtime-server-heartbeat'
+import {
+  REMOTE_RUNTIME_SERVER_HEARTBEAT_INTERVAL_MS,
+  RemoteRuntimeServerHeartbeat
+} from './remote-runtime-server-heartbeat'
 import { assertPortNotShadowingListener } from './shadowed-port-probe'
 import { REMOTE_RUNTIME_MAX_INBOUND_FRAME_BYTES } from '../../../../../shared/remote-runtime/remote-runtime-memory-limits'
 import {
@@ -36,15 +40,12 @@ const WEBSOCKET_TRANSPORT_MAX_CONNECTIONS = 128
 // Bound pre-upgrade descriptors independently above the WS cap.
 const WEBSOCKET_TRANSPORT_MAX_TCP_CONNECTIONS = WEBSOCKET_TRANSPORT_MAX_CONNECTIONS * 2
 
-const PRE_AUTH_TIMEOUT_MS = 10_000
-
-// Background phones leave half-opens without FIN; 15s probes plus consecutive misses bound ~2h OS cleanup to ~60s (STA-3320).
-const HEARTBEAT_INTERVAL_MS = 15_000
+const PRE_AUTH_TIMEOUT_MS = PAIRED_E2EE_HANDSHAKE_DEADLINE_MS
 
 export type WebSocketTransportOptions = {
   host: string
   port: number
-  // Why: test-only override. Production uses HEARTBEAT_INTERVAL_MS.
+  // Why: tests use a shorter tick without shortening the number of probes.
   heartbeatIntervalMs?: number
   // Suspend tests advance wall time independently from timer callbacks.
   heartbeatNow?: () => number
@@ -105,7 +106,7 @@ export class WebSocketTransport implements RpcTransport {
     this.host = host
     this.port = port
     this.heartbeat = new RemoteRuntimeServerHeartbeat(
-      heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS,
+      heartbeatIntervalMs ?? REMOTE_RUNTIME_SERVER_HEARTBEAT_INTERVAL_MS,
       heartbeatNow,
       WEBSOCKET_TRANSPORT_MAX_CONNECTIONS
     )

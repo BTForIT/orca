@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import {
   captureBrowserInitializationDelivery,
   recordBrowserInitializationReceipt
@@ -69,7 +70,7 @@ async function runCensus(
     selector: args.environmentId,
     method: 'session.tabs.listAll',
     params: {},
-    timeoutMs: 15_000,
+    timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
     expectedEnvironmentPairingRevision: args.expectedEnvironmentPairingRevision
   })
   if (

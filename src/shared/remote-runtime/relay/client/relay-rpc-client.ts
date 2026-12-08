@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../remote-runtime-timeouts'
 import { isRpcResponse, type RpcResponse } from '../../rpc/rpc-response-shape'
 import type { RelayPhoneHello } from '../mobile-relay-phone-protocol'
 import type { PairedE2EEClientCredential } from './paired-e2ee-v2-physical-channel'
@@ -46,7 +47,7 @@ export function connectRelayRpcClient(
   },
   events: RelayRpcClientEvents = {}
 ): RelayRpcClient {
-  const requestTimeoutMs = args.requestTimeoutMs ?? 30_000
+  const requestTimeoutMs = args.requestTimeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
   const credentialFields = relayRequestCredentialFields(args.authCredential)
   const pending = new Map<string, PendingRequest>()
   let requestCounter = 0

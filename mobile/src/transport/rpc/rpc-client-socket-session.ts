@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_CONNECT_TIMEOUT_MS } from '../../../../src/shared/remote-runtime/remote-runtime-timeouts'
 import type { PairedE2EEFraming } from '../../../../src/shared/remote-runtime/e2ee/paired-e2ee-client-handshake'
 import { PAIRED_E2EE_HANDSHAKE_DEADLINE_MS } from '../../../../src/shared/remote-runtime/e2ee/paired-e2ee-handshake-deadline'
 import type { PairedE2EEFramingPolicy } from '../../../../src/shared/remote-runtime/e2ee/paired-e2ee-framing-policy'
@@ -16,7 +17,6 @@ import type { ConnectionLogEmitter } from '../../diagnostics/connection/connecti
 import type { ConnectionState } from '../connection/connection-state'
 import type { RpcRequest, RpcResponse } from './rpc-wire-types'
 
-const CONNECT_TIMEOUT_MS = 12_000
 const WEBSOCKET_CONNECTING_STATE = 0
 const UNAUTHORIZED_CLOSE_CODE = 4001
 
@@ -69,7 +69,7 @@ export class RpcClientSocketSession {
       onExpired: () => this.options.onForcedClose(this)
     })
     this.attachHandlers()
-    this.deadlines.arm('connect', CONNECT_TIMEOUT_MS)
+    this.deadlines.arm('connect', REMOTE_RUNTIME_CONNECT_TIMEOUT_MS)
   }
 
   sendEncrypted(request: RpcRequest): boolean {

@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import type { WebSessionTabsSnapshotApplyOptions } from '../state'
 import { recordBrowserInitializationReceipt } from '../tab-projection/browser-initialization-presentation'
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
@@ -129,7 +130,7 @@ async function reconcileWebRuntimeSessionTabs(
             params: {
               worktree: toRuntimeWorktreeSelector(worktreeId)
             },
-            timeoutMs: 15_000
+            timeoutMs: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
           })
           return {
             snapshot: unwrapRuntimeRpcResult(

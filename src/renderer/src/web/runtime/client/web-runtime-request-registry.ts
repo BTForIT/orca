@@ -1,10 +1,9 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import { RuntimeConnectionChangedBeforeSendError } from '../../../runtime/rpc/calls/runtime-rpc-result'
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import { isOrchestrationMutation } from '../../../../../shared/orchestration/orchestration-rpc-contract'
 import { ORCHESTRATION_CONTRACT_VERSION } from '../../../../../shared/orchestration/orchestration-runtime-capabilities'
 import type { WebRuntimePendingRequest } from './web-runtime-connection-frame-router'
-
-const REQUEST_TIMEOUT_MS = 30_000
 
 type WebRuntimeRequestRegistryOptions = {
   deviceToken: string
@@ -29,7 +28,7 @@ export class WebRuntimeRequestRegistry {
       const timeout = window.setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`Request timed out: ${method}`))
-      }, REQUEST_TIMEOUT_MS)
+      }, REMOTE_RUNTIME_REQUEST_TIMEOUT_MS)
       this.pending.set(id, { method, resolve, reject, timeout })
       if (
         !this.options.sendEncrypted({ id, deviceToken: this.options.deviceToken, method, params })
@@ -67,7 +66,7 @@ export class WebRuntimeRequestRegistry {
     }
     return new Promise((resolve, reject) => {
       const id = this.options.nextId()
-      const timeoutMs = callOptions?.timeoutMs ?? REQUEST_TIMEOUT_MS
+      const timeoutMs = callOptions?.timeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
       const timeout = window.setTimeout(() => {
         this.pending.delete(id)
         cleanup()

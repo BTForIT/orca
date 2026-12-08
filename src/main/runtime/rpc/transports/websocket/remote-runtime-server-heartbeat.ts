@@ -1,8 +1,11 @@
+import { REMOTE_RUNTIME_LIVENESS_GRACE_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import type { WebSocket } from 'ws'
 import { startSpan } from '../../../../observability/tracer'
 
-// Cellular/Tailscale loss may swallow one pong (STA-3320); require consecutive misses. Three matches web-client tolerance after initial grace.
-const MISSED_PROBE_LIMIT = 3
+export const REMOTE_RUNTIME_SERVER_HEARTBEAT_INTERVAL_MS = 15_000
+const MISSED_PROBE_LIMIT = Math.ceil(
+  REMOTE_RUNTIME_LIVENESS_GRACE_MS / REMOTE_RUNTIME_SERVER_HEARTBEAT_INTERVAL_MS
+)
 
 export class RemoteRuntimeServerHeartbeat {
   private timer: ReturnType<typeof setInterval> | null = null
@@ -43,7 +46,7 @@ export class RemoteRuntimeServerHeartbeat {
     }
   }
 
-  start(getClients: () => Iterable<WebSocket>): void {
+  start(getClients: () => ReadonlyMap<WebSocket, string>): void {
     if (this.timer) {
       return
     }
@@ -60,7 +63,7 @@ export class RemoteRuntimeServerHeartbeat {
     this.lastTickAt = null
   }
 
-  private sweep(clients: Iterable<WebSocket>): void {
+  private sweep(clients: ReadonlyMap<WebSocket, string>): void {
     const tickAt = this.now()
     const elapsedMs = tickAt - (this.lastTickAt ?? tickAt)
     this.lastTickAt = tickAt
@@ -68,10 +71,8 @@ export class RemoteRuntimeServerHeartbeat {
     // Preserve the count; responsive clients clear it by answering the next probe.
     const stalledTick = elapsedMs < 0 || elapsedMs > this.intervalMs * 1.5
     let reaped = 0
-    const reapedSockets: WebSocket[] = []
-    let clientCount = 0
-    for (const socket of clients) {
-      clientCount += 1
+    const clientCount = clients.size
+    for (const [socket, deviceId] of clients) {
       if (this.alive.has(socket)) {
         this.alive.delete(socket)
         this.missedProbes.delete(socket)
@@ -79,9 +80,9 @@ export class RemoteRuntimeServerHeartbeat {
         const missed = (this.missedProbes.get(socket) ?? 0) + 1
         if (missed >= this.missedProbeLimit) {
           this.missedProbes.delete(socket)
+          this.traceReap(socket, deviceId, tickAt, clientCount)
           socket.terminate()
           reaped += 1
-          reapedSockets.push(socket)
           continue
         }
         this.missedProbes.set(socket, missed)
@@ -96,21 +97,24 @@ export class RemoteRuntimeServerHeartbeat {
         // Close/error listeners finalize sockets already tearing down.
       }
     }
-    for (const socket of reapedSockets) {
-      this.traceReap(socket, tickAt, clientCount)
-    }
     if (reaped > 0 || clientCount >= this.warningClientCount) {
       console.warn(`[ws-transport] heartbeat reaped ${reaped}; ${clientCount} tracked sockets`)
     }
   }
 
   // Why: the console line reaches nothing in a packaged host; a span lands in the support bundle.
-  private traceReap(socket: WebSocket, reapedAt: number, trackedSockets: number): void {
+  private traceReap(
+    socket: WebSocket,
+    deviceId: string,
+    reapedAt: number,
+    trackedSockets: number
+  ): void {
     const trackedAt = this.trackedAt.get(socket)
     startSpan('remote-runtime.server-socket-reaped', {
       kind: 'server',
       attributes: {
         cause: 'heartbeat_missed_probes',
+        deviceId,
         missedProbes: this.missedProbeLimit,
         intervalMs: this.intervalMs,
         lastRttMs: this.lastRttMs.get(socket) ?? null,

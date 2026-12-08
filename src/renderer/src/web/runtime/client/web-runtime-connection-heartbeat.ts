@@ -1,8 +1,9 @@
+import { REMOTE_RUNTIME_LIVENESS_GRACE_MS } from '../../../../../shared/remote-runtime/remote-runtime-timeouts'
 import { installWindowVisibilityInterval } from '../../../lib/window-activity/window-visibility-interval'
 
 const HEARTBEAT_INTERVAL_MS = 10_000
 const HEARTBEAT_IDLE_MS = 25_000
-const HEARTBEAT_PROBE_GRACE_MS = 20_000
+const HEARTBEAT_PROBE_GRACE_MS = REMOTE_RUNTIME_LIVENESS_GRACE_MS
 
 type WebRuntimeConnectionHeartbeatOptions = {
   now: () => number

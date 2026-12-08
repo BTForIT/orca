@@ -19,6 +19,7 @@ import {
   type RpcEnvelopeFields,
   type RpcRequestFrame
 } from '../rpc/rpc-envelope-fields'
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../src/shared/remote-runtime/remote-runtime-timeouts'
 import { openRpcRequestBudget, resolvePostConnectRequestTimeout } from '../rpc/rpc-request-budget'
 import { isRpcResponse } from '../../../../src/shared/remote-runtime/rpc/rpc-response-shape'
 import { RelayDialStageTracker } from './relay-dial-stage'
@@ -52,7 +53,7 @@ export function connectMobileRelayRpcSession(args: {
   hostId?: string
   prepareDeviceKeyAuth?: PrepareMobileDeviceKeyAuth
 }): MobileRelayRpcSession {
-  const requestTimeoutMs = args.requestTimeoutMs ?? 30_000
+  const requestTimeoutMs = args.requestTimeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
   const pending = new RelayPendingRequests()
   const stateListeners = new Set<(state: ConnectionState) => void>()
   const inboundListeners = new Set<() => void>()

@@ -1,4 +1,9 @@
 import type { RpcClient } from '../rpc/rpc-client-contract'
+import { PAIRED_E2EE_HANDSHAKE_DEADLINE_MS } from '../../../../src/shared/remote-runtime/e2ee/paired-e2ee-handshake-deadline'
+import {
+  REMOTE_RUNTIME_CONNECT_TIMEOUT_MS,
+  REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
+} from '../../../../src/shared/remote-runtime/remote-runtime-timeouts'
 
 // Separate cell assignment from upgrade because ConnectionState remains connecting through both.
 export type RelayDialStage =
@@ -55,9 +60,9 @@ export class RelayDialStageTracker implements RelayDialStageSource {
 
 // Budget cell assignment plus attach, then E2EE round trips; leave confirmation slack so its own request deadline wins.
 const RELAY_DIAL_STAGE_BUDGET_MS: Record<Exclude<RelayDialStage, 'opening'>, number> = {
-  'awaiting-hello': 30_000,
-  handshaking: 12_000,
-  confirming: 35_000
+  'awaiting-hello': REMOTE_RUNTIME_CONNECT_TIMEOUT_MS,
+  handshaking: PAIRED_E2EE_HANDSHAKE_DEADLINE_MS,
+  confirming: REMOTE_RUNTIME_REQUEST_TIMEOUT_MS + 5_000
 }
 
 export function relayDialStageBudgetMs(stage: Exclude<RelayDialStage, 'opening'>): number {

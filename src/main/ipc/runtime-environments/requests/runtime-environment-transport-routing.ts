@@ -1,3 +1,4 @@
+import { REMOTE_RUNTIME_REQUEST_TIMEOUT_MS } from '../../../../shared/remote-runtime/remote-runtime-timeouts'
 import {
   markEnvironmentUsedFromResponse,
   shouldUseCachedRequestConnection
@@ -35,8 +36,6 @@ import {
   isRuntimeEnvironmentManuallyDisconnected,
   runtimeEnvironmentManualDisconnectReason
 } from '../connectivity/runtime-environment-manual-disconnect'
-
-const DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS = 15_000
 
 type CallOptions = {
   prepareGuard?: Rpc.RuntimeRequestGuard
@@ -141,7 +140,7 @@ export async function callPairedRuntimeEnvironment(
               connection,
               method,
               rawParams,
-              timeoutMs ?? DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS,
+              timeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS,
               envelope,
               options.signal,
               ELECTRON_REMOTE_RUNTIME_CLIENT_CAPABILITIES
@@ -167,7 +166,7 @@ export async function callPairedRuntimeEnvironment(
           const pairedConnection = getPreferredPairedRuntimeConnection(currentEnvironment)
           openRelayHostLink(currentEnvironment.id, pairedConnection)
           endpoint = pairedConnection.endpoint
-          const effectiveTimeoutMs = timeoutMs ?? DEFAULT_REMOTE_RUNTIME_TIMEOUT_MS
+          const effectiveTimeoutMs = timeoutMs ?? REMOTE_RUNTIME_REQUEST_TIMEOUT_MS
           const sharedControlEnvelope = shouldUseSharedControlEnvelope(method, rawParams, envelope)
           const call = {
             method,

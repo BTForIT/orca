@@ -1,9 +1,9 @@
+import { REMOTE_RUNTIME_LIVENESS_GRACE_MS } from './remote-runtime-timeouts'
 // Half-open tunnels never emit close, preventing reconnect (#7718/#7489). Ping periodically and require any inbound activity
 // so existing close/reconnect paths run. RFC 6455 control pings work with older embedded ws servers too.
 
 export const REMOTE_RUNTIME_SOCKET_PING_INTERVAL_MS = 10_000
-// Detect loss just under two server heartbeat periods (15s), aligning with the host reaper.
-export const REMOTE_RUNTIME_SOCKET_LIVENESS_TIMEOUT_MS = 25_000
+export const REMOTE_RUNTIME_SOCKET_LIVENESS_TIMEOUT_MS = REMOTE_RUNTIME_LIVENESS_GRACE_MS
 
 export type RemoteRuntimeSocketLivenessOptions = {
   pingIntervalMs?: number
