@@ -7693,6 +7693,7 @@
             "loadingUsage": "Loading usage…",
             "usageUnavailable": "Usage unavailable",
             "noUsageData": "No usage data",
+            "activeAccount": "Active",
             "detailed": "Detailed",
             "compact": "Compact",
             "notChecked": "Not checked",

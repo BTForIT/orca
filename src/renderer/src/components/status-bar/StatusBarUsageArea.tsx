@@ -17,6 +17,7 @@ import { CodexSwitcherMenu } from './accounts/CodexSwitcherMenu'
 import { AntigravitySwitcherMenu } from './accounts/AntigravitySwitcherMenu'
 import { isUsageDialogTarget, ProviderDetailsMenu } from './usage/ProviderDetailsMenu'
 import { isUsageOptionsMenuTarget } from './usage/UsageOptionsMenu'
+import { UsageRosterAccountBlock } from './usage/UsageRosterAccountRows'
 import {
   ClippedRowProviderSegment,
   ProviderSegment,
@@ -217,34 +218,43 @@ export function StatusBarUsageArea({
                     // Claude/Codex detail panels also expose account switching and runtime controls.
                     if (p.provider === 'claude') {
                       return (
-                        <ClaudeSwitcherMenu
-                          claude={p}
-                          ownerUsage={ownerUsage}
-                          asSubmenu
-                          triggerContent={rowNode}
-                          renderTriggerContent={renderRowWithAction}
-                        />
+                        <>
+                          <ClaudeSwitcherMenu
+                            claude={p}
+                            ownerUsage={ownerUsage}
+                            asSubmenu
+                            triggerContent={rowNode}
+                            renderTriggerContent={renderRowWithAction}
+                          />
+                          <UsageRosterAccountBlock provider="claude" ownerUsage={ownerUsage} />
+                        </>
                       )
                     }
                     if (p.provider === 'codex') {
                       return (
-                        <CodexSwitcherMenu
-                          codex={p}
-                          ownerUsage={ownerUsage}
-                          asSubmenu
-                          triggerContent={rowNode}
-                          renderTriggerContent={renderRowWithAction}
-                        />
+                        <>
+                          <CodexSwitcherMenu
+                            codex={p}
+                            ownerUsage={ownerUsage}
+                            asSubmenu
+                            triggerContent={rowNode}
+                            renderTriggerContent={renderRowWithAction}
+                          />
+                          <UsageRosterAccountBlock provider="codex" ownerUsage={ownerUsage} />
+                        </>
                       )
                     }
                     if (p.provider === 'antigravity') {
                       return (
-                        <AntigravitySwitcherMenu
-                          antigravity={p}
-                          ownerUsage={ownerUsage}
-                          asSubmenu
-                          triggerContent={rowNode}
-                        />
+                        <>
+                          <AntigravitySwitcherMenu
+                            antigravity={p}
+                            ownerUsage={ownerUsage}
+                            asSubmenu
+                            triggerContent={rowNode}
+                          />
+                          <UsageRosterAccountBlock provider="antigravity" ownerUsage={ownerUsage} />
+                        </>
                       )
                     }
                     return (
