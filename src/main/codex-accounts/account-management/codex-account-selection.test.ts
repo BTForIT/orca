@@ -64,3 +64,34 @@ it('refreshes usage for a saved selection whose runtime auth sync throws', async
   expect(store.getSettings().activeCodexManagedAccountId).toBe('account-a')
   expect(refreshedWhileSelected).toEqual(['account-a'])
 })
+
+it('selects an idle host account whose home holds access and id tokens without a refresh token', async () => {
+  const home = createManagedAuth(
+    testState.userDataDir,
+    'account-a',
+    createCodexAuthJson('a@example.test', 'acct-a', '')
+  )
+  const store = createStore(
+    createSettings({
+      codexManagedAccounts: [
+        createCodexAccountRecord('account-a', 'a@example.test', 'acct-a', home)
+      ]
+    })
+  )
+  const { CodexRuntimeHomeService } = await import('../runtime-home-service')
+  const { CodexAccountService } = await import('../service')
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: account code reads only getSettings and updateSettings, which the double implements; Store is a class.
+  const accountStore = store as unknown as Store
+  const service = new CodexAccountService(
+    accountStore,
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: selecting calls only refreshForCodexAccountChange; RateLimitService is a class.
+    { refreshForCodexAccountChange: async () => {} } as unknown as RateLimitService,
+    new CodexRuntimeHomeService(accountStore)
+  )
+  const committed = vi.fn()
+
+  await service.selectHostAccountIfIdle('account-a', committed)
+
+  expect(committed).toHaveBeenCalledOnce()
+  expect(store.getSettings().activeCodexManagedAccountId).toBe('account-a')
+})

@@ -180,15 +180,13 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+// The refresh token is optional: a home whose tokens are renewed on another machine and copied in
+// holds an access and id token with an empty refresh token, and is usable until the access token expires.
 function hasChatGptCredential(tokens: unknown): boolean {
   if (!isRecord(tokens)) {
     return false
   }
-  return (
-    isNonEmptyString(tokens.access_token) &&
-    isNonEmptyString(tokens.id_token) &&
-    isNonEmptyString(tokens.refresh_token)
-  )
+  return isNonEmptyString(tokens.access_token) && isNonEmptyString(tokens.id_token)
 }
 
 function hasAgentIdentityCredential(value: unknown): boolean {
