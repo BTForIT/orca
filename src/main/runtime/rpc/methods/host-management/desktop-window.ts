@@ -8,12 +8,25 @@ import { isWslMoveWindowWriteHeld } from '../../../../persistence/moving-wsl-pro
 import {
   BotFolderParams,
   type BotFolderAnswer,
+  type BotFolderError,
   type BotFolderRequest
 } from '../../../../../shared/rpc-contract/bot-folder-params'
 import {
   requestBackgroundWindowOpen,
   requestMobilePairingUiOpen
 } from '../../../../window/activation/background-window-open'
+
+const BOT_FOLDER_ERRORS: Record<BotFolderError, string> = {
+  not_ready: 'The desktop Bots sidebar is disabled or not ready.',
+  request_expired: 'Bot folder request expired.',
+  invalid_name: 'Choose a unique folder name.',
+  unknown_folder: 'Unknown folder ID. Run orca bot folder list --json.',
+  unavailable_bot: 'Use one available hostId/botId key from orca bot folder list --json.',
+  invalid_position: 'Position exceeds the number of folders.',
+  save_unconfirmed:
+    'Bot folder save unconfirmed. The live sidebar may have changed. Check orca bot folder list.',
+  request_failed: 'Bot folder request failed.'
+}
 
 export const DESKTOP_WINDOW_METHODS = [
   defineMethod({
@@ -59,8 +72,8 @@ export const DESKTOP_WINDOW_METHODS = [
             'Bot folder request timed out. Check orca bot folder list before retrying.'
         }
       )
-      if ('error' in reply) {
-        throw new Error(reply.error)
+      if ('errorCode' in reply) {
+        throw new Error(BOT_FOLDER_ERRORS[reply.errorCode])
       }
       return reply.result
     }

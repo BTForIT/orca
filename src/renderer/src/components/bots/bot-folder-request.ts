@@ -13,6 +13,7 @@ import {
 import type {
   BotFolderAnswer,
   BotFolderCommand,
+  BotFolderError,
   BotFolderRequest,
   BotFolderResult
 } from '../../../../shared/rpc-contract/bot-folder-params'
@@ -36,7 +37,7 @@ function folders(bots: BotFolderResult['bots']): BotFolderResult['folders'] {
   )
 }
 
-function apply(command: BotFolderCommand, bots: BotFolderResult['bots']): boolean {
+function apply(command: BotFolderCommand, bots: BotFolderResult['bots']): boolean | BotFolderError {
   if (command.action === 'list') {
     return false
   }
@@ -46,19 +47,19 @@ function apply(command: BotFolderCommand, bots: BotFolderResult['bots']): boolea
       return false
     }
     if (botSidebarFolderNameProblem(state, command.name)) {
-      throw new Error('Choose a unique folder name.')
+      return 'invalid_name'
     }
     actions.create(command.name)
     return true
   }
   const folder = state.folders.find(({ id }) => id === command.folderId)
   if (!folder && command.folderId !== null) {
-    throw new Error('Unknown folder ID. Run orca bot folder list --json.')
+    return 'unknown_folder'
   }
   if (command.action === 'move') {
     const matches = bots.filter(({ key }) => key === command.botKey)
     if (matches.length !== 1 || !matches[0]?.available) {
-      throw new Error('Use one available hostId/botId key from orca bot folder list --json.')
+      return 'unavailable_bot'
     }
     if (botSidebarFolderOf(state, command.botKey) === command.folderId) {
       return false
@@ -73,7 +74,7 @@ function apply(command: BotFolderCommand, bots: BotFolderResult['bots']): boolea
         return false
       }
       if (botSidebarFolderNameProblem(state, command.name, folderId)) {
-        throw new Error('Choose a unique folder name.')
+        return 'invalid_name'
       }
       actions.rename(folderId, command.name)
       break
@@ -93,7 +94,7 @@ function apply(command: BotFolderCommand, bots: BotFolderResult['bots']): boolea
     case 'reorder': {
       const keys = folders([]).map(({ id }) => botSidebarFolderKey(id))
       if (command.position > keys.length) {
-        throw new Error('Position exceeds the number of folders.')
+        return 'invalid_position'
       }
       const key = botSidebarFolderKey(folderId)
       const index = keys.indexOf(key)
@@ -137,7 +138,7 @@ export async function handleBotFolderRequest({
     !selectBotsEnabled(state) ||
     !readBotHostListed('local')
   ) {
-    return { error: 'The desktop Bots sidebar is disabled or not ready.' }
+    return { errorCode: 'not_ready' }
   }
   try {
     const bots = readBots().map((bot) => ({
@@ -146,18 +147,18 @@ export async function handleBotFolderRequest({
       available: readBotHostListed(bot.hostId) && readBotHostState(bot.hostId) === 'live'
     }))
     if (Date.now() >= expiresAt) {
-      return { error: 'Bot folder request expired.' }
+      return { errorCode: 'request_expired' }
     }
     const changed = apply(command, bots)
+    if (typeof changed === 'string') {
+      return { errorCode: changed }
+    }
     const result = { changed, folders: folders(bots), bots }
     if (command.action !== 'list' && !(await confirmedByDesktop().catch(() => false))) {
-      return {
-        error:
-          'Bot folder save unconfirmed. The live sidebar may have changed. Check orca bot folder list.'
-      }
+      return { errorCode: 'save_unconfirmed' }
     }
     return { result }
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : 'Bot folder request failed.' }
+  } catch {
+    return { errorCode: 'request_failed' }
   }
 }

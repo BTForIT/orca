@@ -25,5 +25,14 @@ export type BotFolderResult = {
   folders: (BotSidebarFolder & { collapsed: boolean; members: string[] })[]
   bots: { key: string; name: string; available: boolean }[]
 }
-export type BotFolderAnswer = { result: BotFolderResult } | { error: string }
+export type BotFolderError =
+  | 'not_ready'
+  | 'request_expired'
+  | 'invalid_name'
+  | 'unknown_folder'
+  | 'unavailable_bot'
+  | 'invalid_position'
+  | 'save_unconfirmed'
+  | 'request_failed'
+export type BotFolderAnswer = { result: BotFolderResult } | { errorCode: BotFolderError }
 export type BotFolderRequest = { requestId: string; command: BotFolderCommand; expiresAt: number }
