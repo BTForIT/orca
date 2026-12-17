@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { getTrustedUIRendererWindow } from '../ipc/ui'
 import { requestRendererReply } from '../window/renderer-relays/renderer-reply-request'
 import type {
   RendererReply,
@@ -35,6 +36,7 @@ const requestRenderer = <T extends RendererReply>(
 /** Window-addressed renderer access the runtime reaches through RuntimeDesktopSurface. */
 export const electronRendererWindows: Pick<
   RuntimeDesktopSurface,
+  | 'trustedUIWindowId'
   | 'hasWindow'
   | 'hasLiveRenderer'
   | 'sendToWindow'
@@ -42,6 +44,7 @@ export const electronRendererWindows: Pick<
   | 'holdRendererPublication'
   | 'rendererIdOfWindow'
 > = {
+  trustedUIWindowId: () => getTrustedUIRendererWindow()?.id ?? null,
   hasWindow: (windowId) => {
     const window = BrowserWindow.fromId(windowId)
     return !!window && !window.isDestroyed()

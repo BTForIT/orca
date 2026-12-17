@@ -275,6 +275,7 @@ describe('the desktop channel table', () => {
     'browser:navigation-update': { kind: 'notice', fields: ['browserPageId'] },
     'browser:pane-focus': { kind: 'notice', fields: ['worktreeId', 'browserPageId'] },
     'emulator:pane-focus': { kind: 'notice', fields: ['worktreeId'] },
+    'ui:botFolderRequest': { kind: 'act', fields: [] },
     'ui:emulatorAutoAttach': { kind: 'act', fields: ['worktreeId'] },
     // Classified at their one source (owner-window-agent-status.ts), pushed and pulled alike.
     'agentStatus:set': { kind: 'notice', fields: [] },

@@ -1,3 +1,7 @@
+import type {
+  BotFolderRequest,
+  BotFolderAnswer
+} from '../../../shared/rpc-contract/bot-folder-params'
 import type { AgentSessionAttachmentClipboardTarget } from '../../../shared/agent-session/agent-session-attachments'
 import type { ClipboardImageThumbnail } from '../../../shared/clipboard/clipboard-image'
 import type { ReadClipboardTextOptions } from '../../../shared/clipboard/clipboard-text'
@@ -11,6 +15,9 @@ import type {
 } from '../../../shared/editor/markdown/rich-markdown-context-menu'
 
 export type UiWindowApi = {
+  onBotFolderRequest?: (
+    handle: (request: BotFolderRequest) => Promise<BotFolderAnswer>
+  ) => () => void
   readClipboardText: (options?: ReadClipboardTextOptions) => Promise<string>
   /** One clipboard read for a whole paste: text, copied files, link HTML and image presence. */
   readClipboardPasteContent: (

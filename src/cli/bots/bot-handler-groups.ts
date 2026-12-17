@@ -7,6 +7,20 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     load: async () => (await import('./bot.js')).BOT_HANDLERS
   },
   {
+    name: 'bot-folder',
+    keys: [
+      'bot folder list',
+      'bot folder create',
+      'bot folder move',
+      'bot folder rename',
+      'bot folder reorder',
+      'bot folder expand',
+      'bot folder collapse',
+      'bot folder remove'
+    ],
+    load: async () => (await import('./bot-folder.js')).BOT_FOLDER_HANDLERS
+  },
+  {
     name: 'bot-create',
     keys: ['bot create'],
     load: async () => (await import('./bot-create.js')).BOT_CREATE_HANDLERS

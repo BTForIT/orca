@@ -118,6 +118,7 @@ export const DESKTOP_CHANNEL_TABLE: Readonly<Record<string, DesktopChannelRow>> 
   'browser:navigation-update': { kind: 'notice', fields: ['browserPageId'] },
   'browser:pane-focus': { kind: 'notice', fields: ['worktreeId', 'browserPageId'] },
   'emulator:pane-focus': { kind: 'notice', fields: ['worktreeId'] },
+  'ui:botFolderRequest': { kind: 'act', fields: [] },
   'ui:emulatorAutoAttach': { kind: 'act', fields: ['worktreeId'] },
   'agentStatus:set': { kind: 'notice', fields: [] },
   'agentStatus:clear': { kind: 'notice', fields: [] },

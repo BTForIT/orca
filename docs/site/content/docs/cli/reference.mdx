@@ -314,6 +314,26 @@ orca bot chats open <chat-id> --bot <name> --json
 
 `orca bot set` changes an existing bot's model, reasoning effort, or both. Omit a flag to keep its current value; pass `--model`, `--effort`, or both. On hosts that sync bot settings to open chats, chats using the bot's defaults pick up the change on their next turn.
 
+### Bot sidebar folders
+
+Run these commands as the owner of the local Orca desktop. Use `--environment local` if your shell selects a paired server. A headless runtime cannot manage desktop folders.
+
+```bash
+orca bot folder list --json
+orca bot folder create --name Clients --json
+orca bot folder move --bot <hostId/botId> --to <folder-id>
+orca bot folder rename --folder <folder-id> --name Customers
+orca bot folder reorder --folder <folder-id> --position 1
+orca bot folder collapse --folder <folder-id>
+orca bot folder expand --folder <folder-id>
+orca bot folder move --bot <hostId/botId> --to none
+orca bot folder remove --folder <folder-id>
+```
+
+Every command accepts `--json`. Copy the folder ID from `result.folders[].id` and the exact bot key from `result.bots[].key`. The key includes the host because bot IDs can repeat. Only available bots can move. Moving a bot into a different folder expands the destination. Folder members remain listed when collapsed.
+
+Positions count folders from 1 in saved Manual order. Other sorts can display a different order. Removing a folder returns its bots to the top level and keeps all chats and items. List reads the live sidebar. Each edit checks the desktop app’s UI state, including when you retry an edit. The app saves to disk asynchronously. An unconfirmed save means the sidebar may have changed even though the app could not confirm the update. After a lost reply, list again before retrying. Creating the same exact name reuses the folder. A removed ID is no longer valid.
+
 ## Chats
 
 ```bash

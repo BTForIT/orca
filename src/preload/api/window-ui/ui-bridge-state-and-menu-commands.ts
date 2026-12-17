@@ -1,3 +1,4 @@
+import type { BotFolderRequest } from '../../../shared/rpc-contract/bot-folder-params'
 import type { MarkdownDocument } from '../../../shared/file-listing/file-document'
 import type { BotDeepLinkOutcome } from '../../../shared/bot-deep-link'
 import type { BrowserTabCreateRequest } from '../../../shared/browser/workspaces/browser-tab-create-request'
@@ -172,6 +173,15 @@ export const uiStateAndMenuCommandsApi = {
       callback(direction)
     ipcRenderer.on('ui:worktreeHistoryNavigate', listener)
     return () => ipcRenderer.removeListener('ui:worktreeHistoryNavigate', listener)
+  },
+  onBotFolderRequest: (handle) => {
+    const listener = (_event: Electron.IpcRendererEvent, request: BotFolderRequest): void => {
+      void handle(request).then((answer) => {
+        ipcRenderer.send('ui:botFolderReply', { ...answer, requestId: request.requestId })
+      })
+    }
+    ipcRenderer.on('ui:botFolderRequest', listener)
+    return () => ipcRenderer.removeListener('ui:botFolderRequest', listener)
   },
   onRequestTabCreate: (callback: (data: BrowserTabCreateRequest) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: BrowserTabCreateRequest) =>
