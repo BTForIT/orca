@@ -11,11 +11,11 @@ import { BotSkillsSection } from '../../settings/bots/BotSkillsSection'
 import { BotMemoryBody, BotSoulBody } from '../../settings/bots/BotSoulAndMemoryBodies'
 import { BotTidyUpSection } from '../../settings/bots/BotTidyUpSection'
 import { BotToolsSection } from '../../settings/bots/BotToolsSection'
-import { botFolderDisplay } from '../bot-presentation'
+import { botFolderDisplay } from '../core/bot-presentation'
 import { BotBackupModelsPage } from './BotBackupModelsPage'
 import { BotComputerPage } from './BotComputerPage'
 import { BotMemoryTopicFiles } from './BotMemoryTopicFiles'
-import type { BotSettingsPlace } from './bot-settings-place'
+import type { BotSettingsPlace } from '@/lib/bots/settings/bot-settings-place'
 import { BotSharingPage } from './BotSharingPage'
 import { BotWhoCanAskPage } from './BotWhoCanAskPage'
 
@@ -89,6 +89,7 @@ export function BotSettingsSubpage({
         <BotSkillsSection bot={bot} onChange={(skillProjects) => void update({ skillProjects })} />
       )
     case 'sharing':
-      return <BotSharingPage bot={bot} />
+      // Keyed, so an update or picks in flight for one agent never land on the next.
+      return <BotSharingPage key={bot.id} bot={bot} />
   }
 }

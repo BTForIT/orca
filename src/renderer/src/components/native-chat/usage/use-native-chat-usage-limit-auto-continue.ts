@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useNativeChatViewGuard } from '../pane/ownership/native-chat-view-memory'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
+import { antigravityChatAuthMethodLabel } from '@/components/provider-accounts/AntigravityChatAuthMethodItems'
 import { callStructuredAgentSession } from '@/runtime/native-chat/requests/structured-agent-session-call'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import { useStructuredAgentSessionHostCapabilityState } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
@@ -15,8 +18,11 @@ import {
   nativeChatUsageLimitAutoContinueKind,
   nativeChatUsageLimitAutoContinueUnavailable,
   usageLimitContinueAtForCut,
+  usageLimitLimitedAccountForCut,
+  usageLimitLimitedAccountMethodForCut,
   usageLimitContinueResetForCut,
-  usageLimitContinueStateForCut
+  usageLimitContinueStateForCut,
+  usageLimitSwitchResetAtForCut
 } from '../../../../../shared/native-chat/transcript/continuation/native-chat-usage-limit-auto-continue'
 import type { NativeChatUsageLimitAutoContinueState } from './native-chat-usage-limit-auto-continue-setting'
 
@@ -33,6 +39,10 @@ export function useNativeChatUsageLimitAutoContinue(
   unavailable: boolean
   /** When the host lets Continue apply: earlier than the cut's reset once the chat moved accounts. */
   continueAt: number | undefined
+  /** The account the chat moved to, out of quota itself until `continueAt`. */
+  limitedAccount: string | undefined
+  /** This cut's turn while another saved account may take it over (display only). */
+  switchHold: boolean
   /** Bot backup-model failover state for this cut when the session belongs to a bot. */
   backupState: 'switching' | 'ask-backup' | 'backups-exhausted' | undefined
   backupResetsAt: number | undefined
@@ -41,6 +51,7 @@ export function useNativeChatUsageLimitAutoContinue(
     target,
     AGENT_SESSION_USAGE_LIMIT_AUTO_CONTINUE_RUNTIME_CAPABILITY
   )
+  const t = useTranslate()
   const feed = useMemo(() => getStructuredAgentSessionStatusFeed(target), [target])
   const turnItemId = cut?.turnItemId
   const limited = turnItemId !== undefined
@@ -76,6 +87,36 @@ export function useNativeChatUsageLimitAutoContinue(
           resetsAt
         })
   )
+  const limitedAccount = useSyncExternalStore(subscribe, () =>
+    turnItemId === undefined
+      ? undefined
+      : usageLimitLimitedAccountForCut(feed.getSnapshot().get(sessionId)?.usageLimitContinue, {
+          turnItemId,
+          resetsAt
+        })
+  )
+  const limitedAccountMethod = useSyncExternalStore(subscribe, () =>
+    turnItemId === undefined
+      ? undefined
+      : usageLimitLimitedAccountMethodForCut(
+          feed.getSnapshot().get(sessionId)?.usageLimitContinue,
+          { turnItemId, resetsAt }
+        )
+  )
+  const switchResetAt = useSyncExternalStore(subscribe, () =>
+    turnItemId === undefined
+      ? undefined
+      : usageLimitSwitchResetAtForCut(feed.getSnapshot().get(sessionId)?.usageLimitContinue, {
+          turnItemId,
+          resetsAt
+        })
+  )
+  const switchHold = useSyncExternalStore(
+    subscribe,
+    () =>
+      turnItemId !== undefined &&
+      feed.getSnapshot().get(sessionId)?.usageLimitSwitch?.turnItemId === turnItemId
+  )
   const backupState = useSyncExternalStore(subscribe, () => {
     if (turnItemId === undefined) {
       return undefined
@@ -103,7 +144,9 @@ export function useNativeChatUsageLimitAutoContinue(
       )
   )
   useNow(60_000, capability === 'supported' && cutState !== undefined && schedulable)
-  const [cancelling, setCancelling] = useState(false)
+  // Kept with the chat tab: a view released mid-cancel returns still cancelling.
+  const [cancelling, setCancelling] = useNativeChatViewGuard('usage-auto-continue-cancel', false)
+  const [resuming, setResuming] = useNativeChatViewGuard('usage-auto-continue-resume', false)
   const cancel = useCallback(() => {
     // Read the feed now: the schedule may have changed since this row last rendered.
     if (
@@ -129,7 +172,28 @@ export function useNativeChatUsageLimitAutoContinue(
         )
       })
       .finally(() => setCancelling(false))
-  }, [cancelling, readCutState, target, sessionId, turnItemId, resetsAt])
+  }, [cancelling, setCancelling, readCutState, target, sessionId, turnItemId, resetsAt])
+  const resume = useCallback(() => {
+    const state = readCutState()
+    if (resuming || !turnItemId || resetsAt === undefined || !state || state === 'failed') {
+      return
+    }
+    setResuming(true)
+    void callStructuredAgentSession(target, 'agentSession.resumeUsageLimitContinue', {
+      sessionId,
+      turnItemId,
+      resetsAt
+    })
+      .catch(() =>
+        toast.error(
+          translate(
+            'components.native-chat.usageLimitAutoContinue.resumeFailed',
+            "Couldn't re-enable automatic continuation. Try again."
+          )
+        )
+      )
+      .finally(() => setResuming(false))
+  }, [resuming, setResuming, readCutState, target, sessionId, turnItemId, resetsAt])
   const auto = useMemo<NativeChatUsageLimitAutoContinueState | null>(() => {
     const kind =
       capability === 'supported'
@@ -141,10 +205,28 @@ export function useNativeChatUsageLimitAutoContinue(
     if (kind === null || continueAt === undefined) {
       return null
     }
+    const rearm = cutState !== 'failed' ? { resumeDisabled: resuming, resume } : {}
     return kind === 'scheduled'
-      ? { kind, resetsAt: continueAt, cancelDisabled: cancelling, cancel }
-      : { kind }
-  }, [capability, continueAt, cutState, schedulable, target.kind, cancelling, cancel])
+      ? {
+          kind,
+          resetsAt: switchResetAt ?? continueAt,
+          cancelDisabled: cancelling,
+          cancel,
+          ...rearm
+        }
+      : { kind, ...rearm }
+  }, [
+    capability,
+    continueAt,
+    switchResetAt,
+    cutState,
+    schedulable,
+    target.kind,
+    cancelling,
+    cancel,
+    resuming,
+    resume
+  ])
   const unavailable = nativeChatUsageLimitAutoContinueUnavailable(capability, cutState, {
     localHost: target.kind === 'local'
   })
@@ -152,13 +234,27 @@ export function useNativeChatUsageLimitAutoContinue(
     () => ({
       auto,
       unavailable,
-      continueAt:
-        resetsAt === undefined || continueAt === undefined
-          ? resetsAt
-          : Math.min(resetsAt, continueAt),
+      // The host's time, as its refusals use: past this reset while the account still shows spent.
+      continueAt,
+      limitedAccount:
+        (limitedAccount &&
+          limitedAccountMethod &&
+          antigravityChatAuthMethodLabel(limitedAccountMethod, t)) ||
+        limitedAccount,
+      switchHold,
       backupState,
       backupResetsAt
     }),
-    [auto, unavailable, resetsAt, continueAt, backupState, backupResetsAt]
+    [
+      auto,
+      unavailable,
+      continueAt,
+      limitedAccount,
+      limitedAccountMethod,
+      t,
+      switchHold,
+      backupState,
+      backupResetsAt
+    ]
   )
 }

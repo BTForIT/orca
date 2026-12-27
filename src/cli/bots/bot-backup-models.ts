@@ -1,5 +1,5 @@
 // CLI commands for managing a bot's backup models (`orca bot backup ...`).
-import { isBotAgent } from '../../shared/bot-types'
+import { isBotAgent } from '#shared/bot-types'
 import {
   addBotBackupModel,
   botPrimaryTarget,
@@ -7,8 +7,8 @@ import {
   reorderBotBackupModels,
   type BotBackupModelEntry,
   type BotBackupStatusResult
-} from '../../shared/bots/bot-backup-models'
-import { formatUsageLimitResetClock } from '../../shared/agent-session/failures/agent-session-usage-limit'
+} from '#shared/bots/bot-backup-models'
+import { formatUsageLimitResetClock } from '#shared/agent-session/failures/agent-session-usage-limit'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { getOptionalStringFlag } from '../arguments/flags'
 import { printResult } from '../output/command-result-output'

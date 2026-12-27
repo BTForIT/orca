@@ -1,27 +1,29 @@
 // Wires BotUsageLimitGate and BotUsageLimitFailover to OrcaRuntimeService, host sessions and RateLimitService.
-import type { AgentJournalBotBackupModelSwitchItem } from '../../shared/agent-journal-orca-card-items'
-import type { BotAgent } from '../../shared/bot-types'
-import { isBotAgent } from '../../shared/bot-types'
-import type { BotBackupStatusResult } from '../../shared/bots/bot-backup-models'
-import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
-import { rateLimitSpentUntil } from '../../shared/agent-usage/rate-limits/rate-limit-spent-windows'
-import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
+import type { AgentJournalBotBackupModelSwitchItem } from '#shared/agent-journal-orca-card-items'
+import type { BotAgent } from '#shared/bot-types'
+import { isBotAgent } from '#shared/bot-types'
+import type { BotBackupStatusResult } from '#shared/bots/bot-backup-models'
+import { agentSessionAccountHomePath } from '#shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { rateLimitSpentUntil } from '#shared/agent-usage/rate-limits/rate-limit-spent-windows'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { usageLimitContinueMutation } from '../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-continue-message'
 import { canonicalUsageLimitAccountHome } from '../runtime/agent-session/installation/usage-limit-account-usage'
-import { hostReadyBotAgents } from '../runtime/rpc/methods/bots-agent-choices'
-import { botOfSession } from './bot-session-tabs'
-import { startBotSession } from './bot-chat-session'
-import { closeReplacedBotChat } from './bot-chat-replacement'
-import { carryQueuedMessages } from './bot-chat-queued-carry'
-import { showBotSessionTab } from './bot-session-tab-show'
-import { holdBotTurnWatch, notifyBotTurnWatchRebind } from './bot-run-turn-watch'
+import { createChatOrcaSessionIdResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
+import { hostReadyBotAgents } from '../runtime/rpc/methods/bots/roster/agent-choices'
+import { readBotConversationActsFor } from './access/bot-conversation-acts-for'
+import { botOfSession } from './chats/bot-session-tabs'
+import { startBotSession } from './chats/bot-chat-session'
+import { closeReplacedBotChat } from './chats/bot-chat-replacement'
+import { carryQueuedMessages } from './chats/bot-chat-queued-carry'
+import { showBotSessionTab } from './chats/bot-session-tab-show'
+import { holdBotTurnWatch, notifyBotTurnWatchRebind } from './bot-run-turn-watch-rebind'
 import { checkStartupBackupReturns, readBotBackupStatus } from './bot-backup-status-read'
 import { BotUsageLimitGate, type BotUsageLimitKey } from './bot-usage-limit-gate'
 import { BotUsageLimitFailover } from './bot-usage-limit-failover'
 import { applySameAgentOptionsOnHost } from './bot-backup-session-options'
-import { botHomeFolder } from './bot-home'
+import { botHomeFolder } from './workspaces/bot-home'
 
 const AVAILABLE_AGENTS_CACHE_MS = 15_000
 
@@ -217,23 +219,29 @@ export function createRuntimeBotUsageLimitFailover(
       isTabVisible: (sessionId) =>
         getStructuredAgentSessionHost()?.deps.store.isSessionTabVisible(sessionId) === true,
       readActsFor: (sessionId) =>
-        runtime.getOrchestrationDb().getBotConversationActsFor(sessionId) ?? null,
+        readBotConversationActsFor(runtime, createChatOrcaSessionIdResolver()(sessionId)) ?? null,
       startSession: (botOnTarget, input) =>
         startBotSession(runtime, botOnTarget, {
           sessionId: input.sessionId,
-          background: input.background,
+          ...(input.background ? { background: true as const } : {}),
           actsFor: input.actsFor,
           message: { text: input.text, clientMessageId: input.clientMessageId },
           beforeFirstMessage: input.beforeFirstMessage,
           skipBackupResolve: true
         }),
-      setHomeChatSession: async (botId, sessionId, expected) => {
-        await runtime.bots.setChatSession(botId, sessionId, expected)
+      setHomeChatSession: async (botId, of, sessionId, expected) => {
+        const agent = runtime.bots.list().find((entry) => entry.id === botId)?.agent
+        if (!agent) {
+          throw new Error('bot_not_found')
+        }
+        await runtime.bots.setHome(botId, of, { sessionId, agent }, undefined, expected)
       },
       carryQueuedMessages: (fromSessionId, toSessionId) => {
         const host = getStructuredAgentSessionHost()
         return host
-          ? carryQueuedMessages(host, fromSessionId, toSessionId)
+          ? carryQueuedMessages(host, fromSessionId, toSessionId, (run, from, to) =>
+              runtime.moveAutomationRunChat(run, from, to)
+            )
           : Promise.resolve({ complete: false, messages: new Map<string, never>() })
       },
       closeOldHomeChat: async (sessionId) => {
@@ -241,7 +249,11 @@ export function createRuntimeBotUsageLimitFailover(
       },
       showTab: (bot, sessionId) => showBotSessionTab(runtime, bot, sessionId),
       nameSession: async (sessionId, name) => {
-        await getStructuredAgentSessionHost()?.setUserConversationName(sessionId, name, 'rename')
+        await getStructuredAgentSessionHost()?.mutations.setUserConversationName(
+          sessionId,
+          name,
+          'rename'
+        )
       },
       appendSwitchCard,
       linkStore: () => {

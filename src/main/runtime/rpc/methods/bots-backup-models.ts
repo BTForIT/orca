@@ -2,21 +2,26 @@ import {
   BotBackupReturnParamsSchema,
   BotBackupStatusParamsSchema,
   BotBackupSwitchParamsSchema
-} from '../../../../shared/bots/bot-backup-models'
+} from '#shared/bots/bot-backup-models'
 import { runtimeBotBackupFailover } from '../../../bots/bot-usage-limit-failover-runtime'
-import { defineMethod } from '../core'
-import { ownerOnly } from './bots-caller-gates'
+import { defineMethod, notShared } from '../core'
+import { ownerOnly } from './bots/access/caller-gates'
 
 export const BOT_BACKUP_STATUS_METHOD = defineMethod({
   name: 'bots.backup.status',
-  permission: 'workspace',
+  callers: { phone: 'execution-host', teammate: 'refused' },
+  ...notShared('workspace'),
   params: BotBackupStatusParamsSchema,
-  handler: async (params, { runtime }) => runtimeBotBackupFailover(runtime).readStatus(params.botId)
+  handler: async (params, context) => {
+    ownerOnly(context, 'Only the owner can read a bot backup configuration.')
+    return runtimeBotBackupFailover(context.runtime).readStatus(params.botId)
+  }
 })
 
 export const BOT_BACKUP_SWITCH_METHOD = defineMethod({
   name: 'bots.backup.switch',
-  permission: 'workspace',
+  callers: { phone: 'execution-host', teammate: 'refused' },
+  ...notShared('workspace'),
   params: BotBackupSwitchParamsSchema,
   handler: async (params, context) => {
     ownerOnly(context, 'Only the owner can switch a bot to a backup model.')
@@ -26,7 +31,8 @@ export const BOT_BACKUP_SWITCH_METHOD = defineMethod({
 
 export const BOT_BACKUP_RETURN_METHOD = defineMethod({
   name: 'bots.backup.return',
-  permission: 'workspace',
+  callers: { phone: 'execution-host', teammate: 'refused' },
+  ...notShared('workspace'),
   params: BotBackupReturnParamsSchema,
   handler: async (params, context) => {
     ownerOnly(context, 'Only the owner can return a bot to its primary model.')

@@ -1,19 +1,19 @@
 // Reads host-side backup model availability, catalog options, and re-arms startup primary returns.
-import type { Bot, BotAgent } from '../../shared/bot-types'
+import type { Bot, BotAgent } from '#shared/bot-types'
 import {
   botPrimaryTarget,
   effectiveBotSetup,
   type BotBackupCatalogOption,
   type BotBackupModelAvailability,
   type BotBackupStatusResult
-} from '../../shared/bots/bot-backup-models'
-import { botOnSetup } from '../../shared/bots/bot-agent-setup'
-import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
-import { agentPickerModels } from '../../shared/agent-launch/picker/agent-launch-picker-catalog'
-import { keptSetupCatalog } from '../../shared/agent-launch/picker/agent-launch-kept-setup-catalog'
-import { structuredModelEfforts } from '../../shared/agent-session/options/model-catalog/structured-agent-session-discovered-model'
-import type { StructuredAgentSessionBotBackupHook } from '../native-chat/agent-session-wire/host/structured-agent-session-host-types'
-import type { AgentSessionModelCatalogResult } from '../../shared/agent-session/agent-session-wire'
+} from '#shared/bots/bot-backup-models'
+import { botOnSetup } from '#shared/bots/settings/bot-agent-setup'
+import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
+import { agentPickerModels } from '#shared/agent-launch/picker/agent-launch-picker-catalog'
+import { keptSetupCatalog } from '#shared/agent-launch/picker/agent-launch-kept-setup-catalog'
+import { structuredModelEfforts } from '#shared/agent-session/options/model-catalog/structured-agent-session-discovered-model'
+import type { StructuredAgentSessionBotBackupHook } from '../native-chat/agent-session-wire/host/structured-agent-session-bot-backup-hook'
+import type { AgentSessionModelCatalogResult } from '#shared/agent-session/agent-session-wire'
 import type { AgentModelCatalogService } from '../native-chat/agent-model-catalog/agent-model-catalog-service-contract'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { BotUsageLimitGate } from './bot-usage-limit-gate'

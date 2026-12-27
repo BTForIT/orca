@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { Bot, BotAgent } from '../../shared/bot-types'
-import type { AgentJournalBotBackupModelSwitchItem } from '../../shared/agent-journal-orca-card-items'
-import type { ExternalConversationLink } from '../../shared/connectors/external-conversation-link'
-import { applyBotUpdates, type BotHostUpdates } from '../../shared/rpc-contract/bots-params'
+import type { Bot, BotAgent } from '#shared/bot-types'
+import type { AgentJournalBotBackupModelSwitchItem } from '#shared/agent-journal-orca-card-items'
+import type { ExternalConversationLink } from '#shared/connectors/external-conversation-link'
+import { applyBotUpdates, type BotHostUpdates } from '#shared/rpc-contract/bots-params'
 import type { BotConversationActsFor } from '../runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store'
 import { BotUsageLimitGate } from './bot-usage-limit-gate'
 import {
@@ -178,7 +178,7 @@ function createHarness(
         }
         return input.sessionId
       },
-      setHomeChatSession: async (_botId, sessionId) => {
+      setHomeChatSession: async (_botId, _of, sessionId) => {
         setHomeChat(sessionId)
       },
       carryQueuedMessages: async (from, to) => {
@@ -722,4 +722,41 @@ describe('BotUsageLimitFailover invariants and security boundaries', () => {
     })
     h.gate.dispose()
   })
+
+  it.each(['known', 'unknown'] as const)(
+    'ends when a side chat whose person is %s meets another agent as backup',
+    async (person) => {
+      let asked = 0
+      const h = createHarness(
+        createBot({
+          backupModels: { automatic: true, order: [{ agent: 'codex', model: 'gpt-5-codex' }] }
+        }),
+        [],
+        {
+          isBackupModelOffered: async () => {
+            asked += 1
+            if (asked > 500) {
+              throw new Error('still choosing the same backup after 500 rounds')
+            }
+            return true
+          }
+        }
+      )
+      h.sessions.set('session-side', {
+        sessionId: 'session-side',
+        provider: 'claude',
+        model: 'claude-sonnet-4-5',
+        isIdle: true,
+        runtimeFence: 1
+      })
+      if (person === 'known') {
+        h.actsForBySession.set('session-side', { actsFor: [{ kind: 'owner' }] })
+      }
+      await h.observeCut('session-side', { turnItemId: 't', resetsAt: NOW + 600_000, chain: 1 })
+      expect(asked).toBeLessThan(5)
+      expect(h.startedSessions).toHaveLength(person === 'known' ? 1 : 0)
+      expect(h.failover.isFailoverSwitching('session-side', 't')).toBe(false)
+      h.gate.dispose()
+    }
+  )
 })

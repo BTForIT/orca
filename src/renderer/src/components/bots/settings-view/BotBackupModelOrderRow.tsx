@@ -12,13 +12,13 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
-import { formatUsageLimitResetClock } from '../../../../../shared/agent-session/failures/agent-session-usage-limit'
+import { formatUsageLimitResetClock } from '#shared/agent-session/failures/agent-session-usage-limit'
 import type {
   BotBackupCatalogOption,
   BotBackupModelEntry,
   BotBackupModelStatusEntry
-} from '../../../../../shared/bots/bot-backup-models'
-import { botAgentLabel } from '../bot-presentation'
+} from '#shared/bots/bot-backup-models'
+import { botAgentLabel } from '../core/bot-presentation'
 
 const DEFAULT_EFFORT_SENTINEL = '__default__'
 

@@ -1,4 +1,4 @@
-import type { BotBackupModelEntry } from '../../shared/bots/bot-backup-models'
+import type { BotBackupModelEntry } from '#shared/bots/bot-backup-models'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import type { BotAppliedBackupOptions } from './bot-usage-limit-failover-execution'
@@ -18,7 +18,7 @@ export async function applySameAgentOptionsOnHost(
     if (!latest) {
       return false
     }
-    const res = await host.setOption(caller, {
+    const res = await host.mutations.setOption(caller, {
       envelope: {
         sessionId,
         clientOperationId: mintAgentSessionOperationId(Date.now()),

@@ -1,13 +1,14 @@
 // Cross-agent failover handoff for a bot session: preserves actsFor, connector links, queued mail and watchers.
 import { randomUUID } from 'node:crypto'
-import type { Bot, BotAgent } from '../../shared/bot-types'
-import { backupEntryToLaunch, type BotBackupModelEntry } from '../../shared/bots/bot-backup-models'
-import { botOnSetup } from '../../shared/bots/bot-agent-setup'
-import { buildAgentSessionContinuationPrompt } from '../../shared/agent-session/conversation-context/agent-session-continuation'
-import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
-import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
-import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
-import type { AgentJournalBotBackupModelSwitchItem } from '../../shared/agent-journal-orca-card-items'
+import type { Bot, BotAgent } from '#shared/bot-types'
+import { botHomes, type BotHomeOf } from '#shared/bots/chats/bot-home-of'
+import { backupEntryToLaunch, type BotBackupModelEntry } from '#shared/bots/bot-backup-models'
+import { botOnSetup } from '#shared/bots/settings/bot-agent-setup'
+import { buildAgentSessionContinuationPrompt } from '#shared/agent-session/conversation-context/agent-session-continuation'
+import { agentSessionSendBodyFingerprint } from '#shared/agent-session/requests/structured-agent-session-send-mutation'
+import { isTuiAgent } from '#shared/agent-launch/catalog/tui-agent-config'
+import { redactSecretLike } from '#shared/crash-reporting/crash-report-redaction'
+import type { AgentJournalBotBackupModelSwitchItem } from '#shared/agent-journal-orca-card-items'
 import type { BotConversationActsFor } from '../runtime/orchestration/db/bot-requests/bot-conversation-acts-for-store'
 import {
   findLink,
@@ -16,9 +17,9 @@ import {
   type ExternalConversationLinkStore,
   type LinkedConversation
 } from '../external-conversations/external-conversation-links'
-import type { AgentSessionContinuationContext } from '../../shared/agent-session/agent-session-wire'
-import { folderWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
-import type { BotQueuedCarry } from './bot-chat-queued-carry'
+import type { AgentSessionContinuationContext } from '#shared/agent-session/agent-session-wire'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
+import type { BotQueuedCarry } from './chats/bot-chat-queued-carry'
 
 const MAX_HANDOFF_EXCERPT_CHARS = 24_000
 
@@ -61,13 +62,18 @@ export type BotCrossAgentHandoffDeps = {
     input: {
       sessionId: string
       background?: true
-      actsFor?: BotConversationActsFor
+      actsFor: BotConversationActsFor
       text: string
       clientMessageId: string
       beforeFirstMessage?: () => Promise<void>
     }
   ) => Promise<string>
-  setHomeChatSession: (botId: string, sessionId: string, expected: string) => Promise<void>
+  setHomeChatSession: (
+    botId: string,
+    of: BotHomeOf,
+    sessionId: string,
+    expected: string
+  ) => Promise<void>
   carryQueuedMessages: (fromSessionId: string, toSessionId: string) => Promise<BotQueuedCarry>
   closeOldHomeChat: (sessionId: string) => Promise<void>
   showTab: (bot: Bot, sessionId: string) => Promise<void>
@@ -129,12 +135,18 @@ export async function executeCrossAgentBotHandoff(
     now
   } = input
   const workspaceId = folderWorkspaceKey(bot.folderWorkspaceId)
-  const isHomeChat = bot.chatSessionId === sourceSessionId
+  const home = botHomes(bot).find((item) => item.sessionId === sourceSessionId)
+  const isHomeChat = home !== undefined
   const wasVisible = deps.isTabVisible(sourceSessionId)
   const background = !isHomeChat && deps.isBackgroundSession(sourceSessionId)
   const conversationName = deps.readConversationName(sourceSessionId)
   // Preserve original authority verbatim so a non-owner connector requester can never escalate.
-  const actsFor = deps.readActsFor(sourceSessionId) ?? undefined
+  const actsFor =
+    deps.readActsFor(sourceSessionId) ??
+    (home?.of === 'owner' ? { actsFor: [{ kind: 'owner' as const }] } : undefined)
+  if (!actsFor) {
+    throw new Error('bot_chat_person_unknown')
+  }
   const context = await deps.readContinuationContext(sourceSessionId, workspaceId).catch(() => null)
   const prompt = buildBotFailoverHandoffPrompt({
     sourceAgent,
@@ -189,13 +201,13 @@ export async function executeCrossAgentBotHandoff(
     await deps.startSession(botOnTarget, {
       sessionId: newSessionId,
       ...(background ? { background: true as const } : {}),
-      ...(actsFor ? { actsFor } : {}),
+      actsFor,
       text: prompt,
       clientMessageId,
-      ...(isHomeChat
+      ...(home
         ? {
             beforeFirstMessage: async () => {
-              await deps.setHomeChatSession(bot.id, newSessionId, sourceSessionId)
+              await deps.setHomeChatSession(bot.id, home.of, newSessionId, sourceSessionId)
               homeRebound = true
             }
           }
@@ -203,10 +215,12 @@ export async function executeCrossAgentBotHandoff(
     })
   } catch (error) {
     const rollbackErrors: unknown[] = []
-    if (homeRebound) {
-      await deps.setHomeChatSession(bot.id, sourceSessionId, newSessionId).catch((failure) => {
-        rollbackErrors.push(failure)
-      })
+    if (home && homeRebound) {
+      await deps
+        .setHomeChatSession(bot.id, home.of, sourceSessionId, newSessionId)
+        .catch((failure) => {
+          rollbackErrors.push(failure)
+        })
     }
     if (store) {
       for (const linked of attemptedRebinds.toReversed()) {

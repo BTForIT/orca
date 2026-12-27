@@ -3,8 +3,8 @@ import * as z from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { readAgentSessionExecutionOptions } from '../agent-session/options/protocol/agent-session-execution-options'
 import { OptionKey } from '../rpc-contract/agent-launch/agent-launch-settings-params'
-import { BOT_AGENTS, type BotAgent } from './bot-agents'
-import type { BotLaunch } from './bot-launch'
+import { BOT_AGENTS, type BotAgent } from './core/bot-agents'
+import type { BotLaunch } from './chats/bot-launch'
 
 export const BOT_BACKUP_MODEL_LIMIT = 8
 
@@ -172,9 +172,7 @@ export const BotBackupReturnParamsSchema = lazyZodSchema(() =>
     .strict()
 )
 
-export type BotBackupStatusParams = z.infer<typeof BotBackupStatusParamsSchema>
 export type BotBackupSwitchParams = z.infer<typeof BotBackupSwitchParamsSchema>
-export type BotBackupReturnParams = z.infer<typeof BotBackupReturnParamsSchema>
 
 /** Identity key for comparing two bot model choices (`agent` + normalized `model`). */
 export function botModelTargetKey(target: Pick<BotBackupModelEntry, 'agent' | 'model'>): string {

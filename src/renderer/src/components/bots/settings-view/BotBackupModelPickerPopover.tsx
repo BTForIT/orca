@@ -13,12 +13,9 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
-import type { BotAgent } from '../../../../../shared/bot-types'
-import {
-  botModelTargetKey,
-  type BotBackupCatalogOption
-} from '../../../../../shared/bots/bot-backup-models'
-import { botAgentLabel } from '../bot-presentation'
+import type { BotAgent } from '#shared/bot-types'
+import { botModelTargetKey, type BotBackupCatalogOption } from '#shared/bots/bot-backup-models'
+import { botAgentLabel } from '../core/bot-presentation'
 
 export function BotBackupModelPickerPopover({
   addableByAgent,

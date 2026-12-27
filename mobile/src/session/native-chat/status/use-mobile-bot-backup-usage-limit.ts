@@ -2,9 +2,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { BotBackupModelEntry } from '../../../../../src/shared/bots/bot-backup-models'
 import { folderWorkspaceKey } from '../../../../../src/shared/workspace/identity/workspace-scope'
-import { botsListRead } from '../../../bots/host-bots-operations'
-import { botBackupStatusRead, botBackupSwitch } from '../../../bots/bot-sheet-operations'
-import { botAgentLabel } from '../../../bots/mobile-bot-sheet-copy'
+import { botsListRead } from '../../../bots/core/host-bots-operations'
+import { botBackupStatusRead, botBackupSwitch } from '../../../bots/core/bot-sheet-operations'
+import { botAgentLabel } from '../../../bots/core/mobile-bot-sheet-copy'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 
 type BackupOffer = {

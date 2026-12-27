@@ -8,8 +8,8 @@ import { useTranslate } from '@/i18n/use-translate'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { refreshBotHost } from '@/lib/bot-catalog'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
-import type { Bot, BotAgent } from '../../../../../shared/bot-types'
-import { BOTS_BACKUP_MODELS_RUNTIME_CAPABILITY } from '../../../../../shared/bot-runtime-capabilities'
+import type { Bot, BotAgent } from '#shared/bot-types'
+import { BOTS_BACKUP_MODELS_RUNTIME_CAPABILITY } from '#shared/bot-runtime-capabilities'
 import {
   BOT_BACKUP_MODEL_LIMIT,
   addBotBackupModel,
@@ -23,11 +23,11 @@ import {
   type BotBackupModelEntry,
   type BotBackupModelStatusEntry,
   type BotBackupStatusResult
-} from '../../../../../shared/bots/bot-backup-models'
-import { formatUsageLimitResetClock } from '../../../../../shared/agent-session/failures/agent-session-usage-limit'
-import type { BotUpdateParams } from '../../../../../shared/rpc-contract/bots-params'
-import { botAgentLabel, botErrorMessage } from '../bot-presentation'
-import { botHostTakes } from '../bot-host-capability'
+} from '#shared/bots/bot-backup-models'
+import { formatUsageLimitResetClock } from '#shared/agent-session/failures/agent-session-usage-limit'
+import type { BotUpdateParams } from '#shared/rpc-contract/bots-params'
+import { botAgentLabel, botErrorMessage } from '../core/bot-presentation'
+import { botHostTakes } from '../hosts/bot-host-capability'
 import { BotBackupModelOrderRow, formatBackupEntryLabel } from './BotBackupModelOrderRow'
 import { BotBackupModelPickerPopover } from './BotBackupModelPickerPopover'
 import { SettingsControlsOffContext, SettingsInsetGroup, SettingsInsetRow } from './BotSettingsRows'

@@ -1,8 +1,8 @@
 import { ArrowLeftRight, RotateCcw } from 'lucide-react'
 import { useTranslate } from '@/i18n/use-translate'
-import { tuiAgentDisplayName } from '../../../../shared/agent-launch/catalog/tui-agent-display-names'
-import { formatUsageLimitResetClock } from '../../../../shared/agent-session/failures/agent-session-usage-limit'
-import type { NativeChatBotCardValues } from '../../../../shared/native-chat/bot-cards/native-chat-bot-card-kind'
+import { tuiAgentDisplayName } from '#shared/agent-launch/catalog/tui-agent-display-names'
+import { formatUsageLimitResetClock } from '#shared/agent-session/failures/agent-session-usage-limit'
+import type { NativeChatBotCardValues } from '#shared/native-chat/bot-cards/native-chat-bot-card-kind'
 import { NativeChatEventRow } from './messages/events/NativeChatEventRow'
 import {
   NATIVE_CHAT_INLINE_NAME,

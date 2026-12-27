@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import type { Bot } from '../../shared/bot-types'
+import type { Bot } from '#shared/bot-types'
 import {
   botPrimaryTarget,
   rememberedBotBackupModels,
   sameBotModelTarget,
   type BotBackupModelEntry,
   type BotBackupSwitchParams
-} from '../../shared/bots/bot-backup-models'
+} from '#shared/bots/bot-backup-models'
 import type { HostUsageLimitCut } from '../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-chain'
 import {
   executeBotBackupSwitch,

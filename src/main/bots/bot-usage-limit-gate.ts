@@ -1,6 +1,6 @@
 // Host-local tracking of usage-limited (agent, account, model) tuples with reset timers and usage checks.
-import type { BotAgent } from '../../shared/bot-types'
-import { usageLimitResetsAt } from '../../shared/agent-session/failures/agent-session-usage-limit'
+import type { BotAgent } from '#shared/bot-types'
+import { usageLimitResetsAt } from '#shared/agent-session/failures/agent-session-usage-limit'
 
 export const BOT_USAGE_LIMIT_RESET_GRACE_MS = 15_000
 export const BOT_USAGE_LIMIT_UNKNOWN_RECHECK_MS = 15 * 60_000
@@ -216,14 +216,15 @@ export class BotUsageLimitGate {
         if (this.disposed || this.holds.get(id) !== held) {
           return
         }
-        if (spentUntil !== undefined) {
-          // Only re-arm when the reported window is still active; an already-expired reset falls through to release.
-          if (spentUntil === null || spentUntil + BOT_USAGE_LIMIT_RESET_GRACE_MS > this.now()) {
-            held.resetsAt = typeof spentUntil === 'number' ? spentUntil : null
-            this.arm(id, held)
-            this.deps.onLimitChanged?.()
-            return
-          }
+        // Only re-arm when the reported window is still active; an already-expired reset falls through to release.
+        if (
+          spentUntil !== undefined &&
+          (spentUntil === null || spentUntil + BOT_USAGE_LIMIT_RESET_GRACE_MS > this.now())
+        ) {
+          held.resetsAt = spentUntil
+          this.arm(id, held)
+          this.deps.onLimitChanged?.()
+          return
         }
       } catch {
         // Unreadable usage falls through to release once the known reset window has elapsed.

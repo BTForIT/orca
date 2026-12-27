@@ -14,14 +14,14 @@ import {
 import { useTranslate } from '@/i18n/use-translate'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { refreshBotHost } from '@/lib/bot-catalog'
-import type { Bot } from '../../../../../shared/bot-types'
+import type { Bot } from '#shared/bot-types'
 import {
   botModelTargetKey,
   type BotBackupModelEntry,
   type BotBackupStatusResult
-} from '../../../../../shared/bots/bot-backup-models'
-import { formatUsageLimitResetClock } from '../../../../../shared/agent-session/failures/agent-session-usage-limit'
-import { botAgentLabel, botErrorMessage } from '../../bots/bot-presentation'
+} from '#shared/bots/bot-backup-models'
+import { formatUsageLimitResetClock } from '#shared/agent-session/failures/agent-session-usage-limit'
+import { botAgentLabel, botErrorMessage } from '../../bots/core/bot-presentation'
 
 function formatTarget(entry: BotBackupModelEntry): string {
   const agent = botAgentLabel(entry.agent)

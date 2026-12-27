@@ -1,6 +1,6 @@
 // Pure list mutations and failover-setup resolution for a bot's ordered backup models.
-import type { BotAgent } from './bot-agents'
-import { botLaunchFromChoices, type BotLaunch } from './bot-launch'
+import type { BotAgent } from './core/bot-agents'
+import { botLaunchFromChoices, type BotLaunch } from './chats/bot-launch'
 import {
   BOT_BACKUP_MODEL_LIMIT,
   botModelTargetKey,

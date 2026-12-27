@@ -1,11 +1,11 @@
 // Coordinates bot usage-limit failover (same-agent in-place & cross-agent handoff) and return to primary.
-import type { Bot } from '../../shared/bot-types'
+import type { Bot } from '#shared/bot-types'
 import {
   botModelTargetKey,
   botPrimaryTarget,
   type BotBackupSwitchParams
-} from '../../shared/bots/bot-backup-models'
-import { runKeyedSerializedOperation } from '../../shared/concurrency/keyed-serialized-operations'
+} from '#shared/bots/bot-backup-models'
+import { runKeyedSerializedOperation } from '#shared/concurrency/keyed-serialized-operations'
 import type { HostUsageLimitCut } from '../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-chain'
 import type { BotUsageLimitKey } from './bot-usage-limit-gate'
 import type {

@@ -1,9 +1,9 @@
 // Execution helpers and shared contracts for bot usage-limit failover and return-to-primary.
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { Bot, BotAgent } from '../../shared/bot-types'
-import type { BotActiveBackup, BotBackupModelEntry } from '../../shared/bots/bot-backup-models'
-import type { AgentJournalBotBackupModelSwitchItem } from '../../shared/agent-journal-orca-card-items'
+import type { Bot, BotAgent } from '#shared/bot-types'
+import type { BotActiveBackup, BotBackupModelEntry } from '#shared/bots/bot-backup-models'
+import type { AgentJournalBotBackupModelSwitchItem } from '#shared/agent-journal-orca-card-items'
 import type { HostUsageLimitCut } from '../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-chain'
 import {
   BotHandoffRollbackError,

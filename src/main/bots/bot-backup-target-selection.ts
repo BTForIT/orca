@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { Bot, BotAgent } from '../../shared/bot-types'
+import type { Bot, BotAgent } from '#shared/bot-types'
 import {
   backupEntryToLaunch,
   botModelTargetKey,
@@ -7,7 +7,7 @@ import {
   effectiveBotSetup,
   sameBotModelTarget,
   type BotBackupModelEntry
-} from '../../shared/bots/bot-backup-models'
+} from '#shared/bots/bot-backup-models'
 import type { HostUsageLimitCut } from '../native-chat/agent-session-wire/recovery/structured-agent-session-usage-limit-chain'
 import {
   executeBotBackupSwitch,

@@ -1,7 +1,7 @@
 // Visual fixtures for bot backup models settings and transcript switch cards.
 import { defineFixture } from '../../../component-fixtures/component-fixture'
-import type { Bot } from '../../../../../shared/bot-types'
-import type { BotBackupStatusResult } from '../../../../../shared/bots/bot-backup-models'
+import type { Bot } from '#shared/bot-types'
+import type { BotBackupStatusResult } from '#shared/bots/bot-backup-models'
 import { NativeChatBotBackupSwitchCard } from '../../native-chat/NativeChatBotBackupSwitchCard'
 import { BotBackupModelsContent } from './BotBackupModelsPage'
 

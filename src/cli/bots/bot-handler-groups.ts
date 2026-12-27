@@ -3,7 +3,15 @@ import type { HandlerGroup } from '../dispatch/handler-group-manifest'
 export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
   {
     name: 'bot',
-    keys: ['bot list', 'bot chats', 'bot new-chat', 'bot memory forget'],
+    keys: [
+      'bot list',
+      'bot chats',
+      'bot asks',
+      'bot chats close',
+      'bot chats open',
+      'bot new-chat',
+      'bot memory forget'
+    ],
     load: async () => (await import('./bot.js')).BOT_HANDLERS
   },
   {
@@ -25,6 +33,11 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     load: async () => (await import('./bot-create.js')).BOT_CREATE_HANDLERS
   },
   {
+    name: 'bot-set',
+    keys: ['bot set'],
+    load: async () => (await import('./bot-set.js')).BOT_SET_HANDLERS
+  },
+  {
     name: 'bot-look-around',
     keys: ['bot suggest', 'bot look-around set'],
     load: async () => (await import('./bot-look-around.js')).BOT_LOOK_AROUND_HANDLERS
@@ -39,11 +52,11 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     keys: [
       'bot item add',
       'bot item set',
-      'bot item ask',
       'bot item comment',
       'bot item done',
       'bot item cancel',
       'bot item link',
+      'bot item reassign',
       'bot item list',
       'bot item show'
     ],
@@ -68,6 +81,11 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     name: 'bot-reply',
     keys: ['bot reply'],
     load: async () => (await import('./bot-reply.js')).BOT_REPLY_HANDLERS
+  },
+  {
+    name: 'bot-post',
+    keys: ['bot post'],
+    load: async () => (await import('./bot-post.js')).BOT_POST_HANDLERS
   },
   {
     name: 'bot-connectors',
@@ -143,6 +161,7 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
     keys: [
       'gmail draft',
       'gmail send',
+      'gmail trash-draft',
       'gmail archive',
       'gmail label',
       'gmail mark-read',
@@ -171,5 +190,28 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'slack attach'
     ],
     load: async () => (await import('../slack/slack.js')).SLACK_HANDLERS
+  },
+  {
+    name: 'discord',
+    keys: ['discord read'],
+    load: async () => (await import('../discord/discord.js')).DISCORD_HANDLERS
+  },
+  {
+    name: 'lark',
+    keys: [
+      'lark find',
+      'lark read',
+      'lark post',
+      'lark attach',
+      'lark react',
+      'lark edit',
+      'lark delete'
+    ],
+    load: async () => (await import('../lark/lark.js')).LARK_HANDLERS
+  },
+  {
+    name: 'telegram',
+    keys: ['telegram find', 'telegram read', 'telegram post'],
+    load: async () => (await import('../telegram/telegram.js')).TELEGRAM_HANDLERS
   }
 ]
