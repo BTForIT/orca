@@ -12,7 +12,10 @@ export function isWorkerAwaitingAgent(
 }
 
 export function waitingForPriority(worker?: { state: string; stage: string }): boolean {
-  return worker?.state === 'starting' && worker.stage === 'waiting_priority'
+  return (
+    worker?.state === 'starting' &&
+    (worker.stage === 'waiting_priority' || worker.stage === 'priority_admitted')
+  )
 }
 
 /** A worker a stop can begin on: running, of unknown start, or still waiting on its agent. */

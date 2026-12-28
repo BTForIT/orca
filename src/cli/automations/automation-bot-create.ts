@@ -1,3 +1,4 @@
+import { assertAutomationFieldsSupported } from './automation-host-support'
 import { jobPriorityFlag } from '../arguments/job-priority'
 import {
   EVENT_ONLY_SCHEDULE,
@@ -290,6 +291,10 @@ export async function createBotAutomation(
   }
   const item = await automationItemFlag(client, flags, bot.id)
   const runsInDefault = !flags.has('runs-in') || (once && target.runsIn === 'chat' && !target.chat)
+  const priority = jobPriorityFlag(flags)
+  if (priority) {
+    await assertAutomationFieldsSupported(client, { priority })
+  }
   const saved = await client.call<{ automation: Automation }>('automation.create', {
     name: getRequiredStringFlag(flags, 'name'),
     prompt: getPromptFlag(flags),
@@ -299,7 +304,7 @@ export async function createBotAutomation(
     workspaceMode: 'existing',
     ...getTimezoneFlags(flags),
     enabled: getEnabledFlag(flags),
-    priority: jobPriorityFlag(flags),
+    priority,
     missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
     ...schedule,
     ...(on?.length ? { on } : {}),

@@ -31,6 +31,7 @@ export type RestartWorkerStopReporterHost = {
   getRestartResume(): Pick<TerminalWorkerRestartResume, 'settleStartup' | 'isResumingThisStart'>
   getTurnStops(): Pick<TerminalWorkerTurnStops, 'reportRestingPane' | 'backgroundWaits'>
   reportUnconfirmedStart(dispatchId: string): Promise<void>
+  recoverPriorityWorkers?: () => Promise<void>
   notifyOffersChanged(): void
 }
 
@@ -109,6 +110,7 @@ export class RestartWorkerStopReporter {
         db,
         reportDeps: this.host.reportDeps,
         reportRestingPane: (paneKey) => this.host.getTurnStops().reportRestingPane(paneKey),
+        recoverPriorityWorkers: this.host.recoverPriorityWorkers,
         reportUnconfirmedStart: (dispatchId) => this.host.reportUnconfirmedStart(dispatchId),
         armBackgroundWait: (dispatchId) =>
           this.host.getTurnStops().backgroundWaits.arm(

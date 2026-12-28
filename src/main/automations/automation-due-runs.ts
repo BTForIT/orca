@@ -46,6 +46,11 @@ export async function runDueAutomations(input: {
     if (!automation.enabled) {
       continue
     }
+    for (const run of runs) {
+      if (run.status === 'pending' && run.priorityWait) {
+        ctx.reconcileWaiting?.(automation, run)
+      }
+    }
     const due = automationIsDue(automation, now, (occurrence) =>
       ctx.store.parts.automations.getAutomationScheduleSpreadMs(automation, occurrence)
     )

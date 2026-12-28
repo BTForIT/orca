@@ -157,6 +157,7 @@ export type AutomationRun = {
   rerun?: { sourceRunId: string; originalRunId: string }
   status: AutomationRunStatus
   lowPriority?: boolean
+  ownerRun?: true
   priorityWait?: 'hold' | 'slow'
   trigger: AutomationRunTrigger
   workspaceId: string | null
@@ -236,7 +237,7 @@ export type AutomationRunsPage = {
 
 export type AutomationDispatchResult = Pick<
   AutomationRun,
-  'handledInTurn' | 'notStarted' | 'retryableStartFailure'
+  'handledInTurn' | 'notStarted' | 'retryableStartFailure' | 'priorityWait'
 > & {
   runId: string
   /** When set, the update requires the target run to belong to this automation. */

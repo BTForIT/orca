@@ -169,6 +169,9 @@ export class RuntimeAutomationCommands {
     return this.withProbePriority(() => {
       const source = this.changeSelector(id)
       return this.host.controller.update(id, updates, options).then((automation) => {
+        if (updates.priority !== undefined || updates.enabled !== undefined) {
+          this.host.controller.service?.reconcilePriority(id)
+        }
         this.publishDefinitionChange(source, this.changeSelector(automation.id))
         return automation
       })
@@ -182,6 +185,9 @@ export class RuntimeAutomationCommands {
     return this.withProbePriority(() => {
       const sources = new Map(entries.map(({ id }) => [id, this.changeSelector(id)]))
       return this.host.controller.updateMany(entries).then((results) => {
+        if (entries.some(({ updates }) => updates.enabled !== undefined)) {
+          this.host.controller.service?.reconcilePriority()
+        }
         const published = new Set<string>()
         for (const result of results) {
           if (!('automation' in result)) {
@@ -233,18 +239,20 @@ export class RuntimeAutomationCommands {
   runNow(
     id: string,
     expectedOwner?: AutomationOwnerPrecondition,
-    startedBy?: AutomationRunStarter
+    startedBy?: AutomationRunStarter,
+    ownerRun = false
   ): Promise<AutomationRun> {
     return this.withProbePriority(async () => {
       await this.loadDeferredScheduler()
-      return this.host.controller.runNow(id, expectedOwner, startedBy)
+      return this.host.controller.runNow(id, expectedOwner, startedBy, ownerRun)
     })
   }
 
   rerun(
     id: string,
     runId: string,
-    expectedOwner?: AutomationOwnerPrecondition
+    expectedOwner?: AutomationOwnerPrecondition,
+    ownerRun = false
   ): Promise<AutomationRun> {
     return this.withProbePriority(async () => {
       await this.loadDeferredScheduler()
@@ -254,7 +262,7 @@ export class RuntimeAutomationCommands {
       }
       // Unlike Run now, a removed target adds no row: that would be a run for today.
       this.host.controller.assertOwner(id, expectedOwner, 'execute')
-      return service.runNow(id, undefined, runId)
+      return service.runNow(id, undefined, runId, ownerRun)
     })
   }
 

@@ -21,7 +21,7 @@ export type WorkerTerminalInventorySummary = {
 }
 
 export type WorkerTerminalListPageReadArgs =
-  | { mode: 'low_priority'; dispatchId?: string }
+  | { mode: 'low_priority'; activeSince: string }
   | {
       mode: 'unpaged'
       runId?: string
@@ -76,7 +76,7 @@ export function readWorkerTerminalListPage(
   if (args.mode === 'low_priority' || args.mode === 'unpaged') {
     const options =
       args.mode === 'low_priority'
-        ? { lowPriority: true, dispatchIds: args.dispatchId ? [args.dispatchId] : undefined }
+        ? { lowPrioritySince: args.activeSince }
         : { runId: args.runId, terminalState: args.terminalState, limit: args.maxSnapshotRows + 1 }
     const rows = listWorkerTerminalResources(connection, options)
     if (args.mode === 'low_priority') {

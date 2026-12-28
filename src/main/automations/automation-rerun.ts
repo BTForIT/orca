@@ -18,15 +18,16 @@ export function manualRunOccurrence(
   store: Pick<Store, 'listAutomationRuns'>,
   automation: Automation,
   startedBy: AutomationRunStarter | undefined,
-  rerunRunId: string | undefined
+  rerunRunId: string | undefined,
+  ownerRun: boolean
 ): ManualRunOccurrence {
   if (rerunRunId === undefined) {
     const event = latestAutomationEvent(store, automation)
-    return [Date.now(), 'manual', event, undefined, startedBy]
+    return [Date.now(), 'manual', event, undefined, startedBy, undefined, ownerRun]
   }
   const source = automationRerunSource(store, automation.id, rerunRunId)
   const due = getAutomationRunOccurrenceAt(source)
-  return [due, 'manual', source.event, undefined, startedBy, source]
+  return [due, 'manual', source.event, undefined, startedBy, source, ownerRun]
 }
 
 /** The finished run a Rerun retries; anything else is refused, never run for now instead. */

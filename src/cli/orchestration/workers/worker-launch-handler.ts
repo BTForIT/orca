@@ -1,3 +1,4 @@
+import { assertAutomationFieldsSupported } from '../../automations/automation-host-support'
 import type { CommandHandler } from '../../dispatch/dispatch'
 import { printResult } from '../../output/command-result-output'
 import { withReceiptNext } from '../receipt-next-text'
@@ -68,6 +69,9 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
     if (priority && item) {
       throw new RuntimeClientError('invalid_argument', '--item sets the priority. Omit --priority.')
     }
+    if (priority) {
+      await assertAutomationFieldsSupported(client, { priority })
+    }
     const forQuestion = getOptionalStringFlag(flags, 'for')
     const on = getPresentStringFlag(flags, 'on')
     // With --on the terminal lives on that server, so this Orca's tabs cannot name it.
@@ -85,6 +89,7 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
       ...(parent ? { parent } : {}),
       // The host checks the caller is a bot's own chat and the item is open, then records it.
       ...(priority ? { priority } : {}),
+      ...(flags.has('keep-open') ? { keepOpen: true } : {}),
       ...(item ? { origin: `bot-item:${item}` } : {}),
       ...(forQuestion ? { forQuestion } : {}),
       // An empty --on/--worktree/--repo must fail: a dropped selector silently places the worker here.

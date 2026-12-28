@@ -300,7 +300,8 @@ export class RuntimeAutomationController {
   async runNow(
     id: string,
     expectedOwner?: AutomationOwnerPrecondition,
-    startedBy?: AutomationRunStarter
+    startedBy?: AutomationRunStarter,
+    ownerRun = false
   ): Promise<AutomationRun> {
     const service = this.requireService()
     const { runAutomationNowFenced } =
@@ -309,6 +310,7 @@ export class RuntimeAutomationController {
       automationId: id,
       service,
       startedBy,
+      ownerRun,
       fence: () => this.assertOwner(id, expectedOwner, 'execute')
     })
   }

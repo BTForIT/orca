@@ -1,3 +1,8 @@
+import { BotLookAroundRunner } from '../bots/look-around/bot-look-around-runner'
+import { BotLookAroundStore } from '../bots/look-around/bot-look-around-store'
+import { upNextState } from '../bots/look-around/bot-look-around-up-next'
+import { AUTOMATION_METHODS } from '../runtime/rpc/methods/automations/automations'
+import { eraseRpcMethods, isStreamingMethod } from '../runtime/rpc/core'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -287,3 +292,321 @@ it.each(['normal', 'high'] as const)(
     }
   }
 )
+
+it('reports a queued Look now instead of reporting a running session', () => {
+  const lowPriority = new LowPriorityWork(() => 'slow')
+  lowPriority.track({ id: 'worker', since: 1, active: () => true, start: () => {} })
+  const store = new BotLookAroundStore({ read: () => null, write: async () => {} }, () => {})
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a queued look must never touch a provider or start a session.
+  const runner = new BotLookAroundRunner({
+    lowPriority,
+    store,
+    bots: () => [bot],
+    turnRunning: () => false,
+    now: () => Date.now()
+  } as never)
+  expect(runner.lookNow(bot.id)).toEqual({ queued: true, priorityWait: 'slow' })
+  expect(upNextState(store.get(bot.id), undefined)).toMatchObject({
+    running: false,
+    priorityWait: 'slow'
+  })
+})
+
+const launcher = {
+  available: () => true,
+  launch: async () => ({ workspaceId: 'r1::wt1', terminalSessionId: 'scheduled' })
+}
+
+it('rechecks Hold after a run waits for the previous precheck in its lane', async () => {
+  const { store, automation } = await storeWith({
+    priority: 'low',
+    missedRunGraceMinutes: 60,
+    precheck: { command: 'exit 1', timeoutSeconds: 5 }
+  })
+  const service = new AutomationService(store, { terminalLauncher: launcher })
+  const lane = Promise.withResolvers<void>()
+  const held = service.runInAutomationLane(automation.id, () => lane.promise)
+  const current = () => store.listAutomationRuns(automation.id)[0]
+  try {
+    vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+    service.start()
+    await vi.waitFor(() => expect(current()?.status).toBe('pending'))
+    store.updateSettings({ lowPriorityWork: 'hold' })
+    lane.resolve()
+    await held
+    await vi.waitFor(() =>
+      expect(current()).toMatchObject({
+        status: 'pending',
+        priorityWait: 'hold',
+        precheckResult: null
+      })
+    )
+  } finally {
+    lane.resolve()
+    service.stop()
+  }
+})
+
+it('admits a local owner shell during Hold without recording chat attribution', async () => {
+  const { store, automation } = await storeWith({ priority: 'low' })
+  store.updateSettings({ lowPriorityWork: 'hold' })
+  const { runtime, db } = createWorkerReleaseFixture(store)
+  const service = new AutomationService(store, { terminalLauncher: launcher })
+  runtime.setAutomationService(service)
+  try {
+    const method = eraseRpcMethods(AUTOMATION_METHODS).find((m) => m.name === 'automation.runNow')
+    if (!method || isStreamingMethod(method)) {
+      throw new Error('Missing Run now')
+    }
+    await method.handler({ id: automation.id }, { runtime, caller: { kind: 'local-cli' } })
+    await vi.waitFor(() =>
+      expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')
+    )
+  } finally {
+    service.stop()
+    db.close()
+  }
+})
+
+it.each(['automation.runNow', 'automation.rerun'])(
+  'does not give a paired agent the owner exemption for %s',
+  async (name) => {
+    const { store, automation } = await storeWith({ priority: 'low' })
+    const { runtime, db } = createWorkerReleaseFixture(store)
+    const service = new AutomationService(store, { terminalLauncher: launcher })
+    runtime.setAutomationService(service)
+    try {
+      const source = await service.runNow(automation.id)
+      await vi.waitFor(() =>
+        expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')
+      )
+      await service.markDispatchResult({ runId: source.id, status: 'completed' })
+      store.updateSettings({ lowPriorityWork: 'hold' })
+      vi.setSystemTime(Date.now() + 1000)
+      const method = eraseRpcMethods(AUTOMATION_METHODS).find((m) => m.name === name)
+      if (!method || isStreamingMethod(method)) {
+        throw new Error('missing method')
+      }
+      await method.handler(
+        { id: automation.id, automationId: automation.id, runId: source.id },
+        {
+          runtime,
+          caller: { kind: 'paired-device', deviceId: 'device', agent: true },
+          pairedDeviceId: 'device'
+        }
+      )
+      await vi.waitFor(() =>
+        expect(store.listAutomationRuns(automation.id)[0]).toMatchObject({
+          status: 'pending',
+          priorityWait: 'hold'
+        })
+      )
+    } finally {
+      service.stop()
+      db.close()
+    }
+  }
+)
+
+it.each(['resume', 'promote'])(
+  'reconciles a pending low run on %s without waiting for another occurrence',
+  async (change) => {
+    const { store, automation } = await storeWith({ priority: 'low', missedRunGraceMinutes: 60 })
+    store.updateSettings({ lowPriorityWork: 'hold' })
+    const open = () => new AutomationService(store, { terminalLauncher: launcher, tickMs: 50 })
+    let service = open()
+    const runs = () => store.listAutomationRuns(automation.id)
+    try {
+      vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+      service.start()
+      await vi.waitFor(() => expect(lowPriorityWork(store).waiting).toBe(1))
+      const id = runs()[0].id
+      if (change === 'resume') {
+        store.updateAutomation(automation.id, { enabled: false })
+        service.stop()
+        const recovered = Promise.withResolvers<void>()
+        service = new AutomationService(store, {
+          terminalLauncher: launcher,
+          tickMs: 50,
+          recoverWorkers: async () => recovered.resolve()
+        })
+        service.start()
+        await recovered.promise
+        await service.runInAutomationLane(automation.id, async () => {})
+        store.updateAutomation(automation.id, { enabled: true })
+        store.updateSettings({ lowPriorityWork: 'run' })
+        lowPriorityWork(store).drain()
+      } else {
+        store.updateAutomation(automation.id, { priority: 'high' })
+      }
+      await vi.waitFor(() => expect(runs()).toMatchObject([{ id, status: 'dispatched' }]))
+    } finally {
+      service.stop()
+    }
+  }
+)
+
+it('starts ordinary schedules independently of worker recovery and omits implicit priority', async () => {
+  const { store, automation } = await storeWith({ missedRunGraceMinutes: 60 })
+  const { db, startWorker } = createWorkerReleaseFixture(store)
+  const barrier = Promise.withResolvers<void>()
+  const service = new AutomationService(store, {
+    terminalLauncher: launcher,
+    recoverWorkers: () => barrier.promise
+  })
+  try {
+    const { dispatchId } = await startWorker()
+    expect
+      .soft(JSON.parse(db.workerDispatches.getWorkerDispatch(dispatchId)!.start_options))
+      .not.toHaveProperty('priority')
+    vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+    service.start()
+    await vi.waitFor(() =>
+      expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')
+    )
+  } finally {
+    barrier.resolve()
+    service.stop()
+    db.close()
+  }
+})
+
+async function workerHost() {
+  const { store } = await storeWith()
+  store.updateSettings({ lowPriorityWork: 'hold' })
+  const fixture = createWorkerReleaseFixture(store)
+  const { db, call, activeRunId } = fixture
+  const queue = lowPriorityWork(store)
+  const submit = async (options: Record<string, unknown> = {}) => {
+    const task = db.tasks.createTask({ spec: 'Read changes', runId: activeRunId })
+    const result = await call('orchestration.workerStart', {
+      task: task.id,
+      agent: 'codex',
+      from: 'term_coord',
+      priority: 'low',
+      ...options
+    })
+    if (!isStartReceipt(result)) {
+      throw new Error('missing receipt')
+    }
+    return result.dispatchId
+  }
+  return { ...fixture, store, queue, submit }
+}
+
+it('inherits the item on retry and rechecks a transient promotion before claiming', async () => {
+  const { runtime, db, queue, startSettledWorker, call } = await workerHost()
+  try {
+    const { taskId, dispatchId } = await startSettledWorker('failed')
+    db.db
+      .prepare("UPDATE dispatch_contexts SET origin_ref='bot-item:review' WHERE id=?")
+      .run(dispatchId)
+    const get = vi.fn(async () => ({ priority: 'low' }))
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this item host supplies only the optional field read for admission.
+    vi.spyOn(runtime.botItems, 'store').mockReturnValue({ get } as never)
+    const result = await call('orchestration.workerStart', {
+      task: taskId,
+      retryOf: dispatchId,
+      agent: 'codex',
+      from: 'term_coord'
+    })
+    if (!isStartReceipt(result)) {
+      throw new Error('missing retry receipt')
+    }
+    expect(result).toMatchObject({ stage: 'waiting_priority' })
+    get.mockRejectedValueOnce(new Error('read interrupted'))
+    await queue.tick()
+    await vi.waitFor(() => expect(queue.waiting).toBe(1))
+    get.mockResolvedValue({ priority: 'high' })
+    await queue.tick()
+    await vi.waitFor(() =>
+      expect(db.workerDispatches.getWorkerDispatch(result.dispatchId)?.state).toBe('ready')
+    )
+  } finally {
+    db.close()
+  }
+})
+
+it('keeps an attaching agent in Slow across restart until its brief settles', async () => {
+  const { runtime, db, queue, submit, store } = await workerHost()
+  try {
+    const id = await submit()
+    db.workerDispatches.markWorkerStartUnknown(id, 'agent_starting', 'Attaching')
+    queue.forget(id)
+    store.updateSettings({ lowPriorityWork: 'slow' })
+    await recoverPriorityWorkers(runtime)
+    await queue.tick()
+    const next = await submit()
+    expect(db.workerDispatches.getWorkerDispatch(next)?.stage).toBe('waiting_priority')
+  } finally {
+    db.close()
+  }
+})
+
+it('recovers an admitted dispatch before placement exactly once', async () => {
+  const { runtime, db, queue, submit, store } = await workerHost()
+  try {
+    const id = await submit()
+    db.db
+      .prepare("UPDATE worker_dispatches SET stage='priority_admitted' WHERE dispatch_id=?")
+      .run(id)
+    queue.forget(id)
+    store.updateSettings({ lowPriorityWork: 'run' })
+    expect(settleRestartCutWorkerStart(db, id, 'next')?.state).toBe('starting')
+    await recoverPriorityWorkers(runtime)
+    await recoverPriorityWorkers(runtime)
+    await vi.waitFor(() => expect(db.workerDispatches.getWorkerDispatch(id)?.state).toBe('ready'))
+    expect(db.workerTerminals.getWorkerTerminalResourceByOwner(id)).toBeDefined()
+  } finally {
+    db.close()
+  }
+})
+
+it('commits cancellation of an unplaced worker before the stop transaction returns', async () => {
+  const { runtime, db, submit } = await workerHost()
+  try {
+    const id = await submit()
+    db.workerStops.beginWorkerStop(id, runtime.getRuntimeId())
+    expect(db.workerDispatches.getWorkerDispatch(id)?.state).toBe('stopped')
+    expect(db.dispatches.getDispatchContextById(id)?.status).toBe('failed')
+  } finally {
+    db.close()
+  }
+})
+
+it('retains a held worker after its requesting CLI has exited', async () => {
+  const { db, submit, store, queue } = await workerHost()
+  try {
+    const id = await submit({ keepOpen: true })
+    store.updateSettings({ lowPriorityWork: 'run' })
+    queue.drain()
+    await vi.waitFor(() => expect(db.workerDispatches.getWorkerDispatch(id)?.state).toBe('ready'))
+    expect(db.workerTerminals.getWorkerTerminalResourceByOwner(id)?.release_state).toBe('retained')
+  } finally {
+    db.close()
+  }
+})
+
+it('preserves the original queue position if a transient fallback reads low at the final claim', async () => {
+  const { runtime, db, queue, submit } = await workerHost()
+  try {
+    const id = await submit()
+    const options = JSON.parse(db.workerDispatches.getWorkerDispatch(id)!.start_options)
+    options.queuedLaunch.params.origin = 'bot-item:review'
+    db.db
+      .prepare('UPDATE worker_dispatches SET start_options=? WHERE dispatch_id=?')
+      .run(JSON.stringify(options), id)
+    queue.forget(id)
+    const get = vi
+      .fn(async () => ({ priority: 'low' }))
+      .mockRejectedValueOnce(new Error('temporarily offline'))
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this item host only reads the priority field.
+    vi.spyOn(runtime.botItems, 'store').mockReturnValue({ get } as never)
+    await recoverPriorityWorkers(runtime)
+    await queue.tick()
+    await vi.waitFor(() => expect(queue.waiting).toBe(1))
+    expect(db.workerDispatches.getWorkerDispatch(id)?.stage).toBe('waiting_priority')
+  } finally {
+    db.close()
+  }
+})

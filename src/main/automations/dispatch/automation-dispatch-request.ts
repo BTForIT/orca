@@ -48,6 +48,7 @@ type DispatchContext = Pick<
   store: Store
   runs: CancellableRunWriter
   isActive(): boolean
+  beforeClaim?(automation: Automation, run: AutomationRun): Promise<AutomationRun> | undefined
   /** Read at each check: a window graph can close while the claim is acknowledged. */
   launcher(): AutomationLauncher | null
   botDispatcher: AutomationBotLauncher | null
@@ -58,7 +59,13 @@ type DispatchContext = Pick<
 }
 
 function definition(automation: Automation) {
-  const { lastRunAt: _last, updatedAt: _updated, nextRunAt: _next, ...configured } = automation
+  const {
+    priority: _priority,
+    lastRunAt: _last,
+    updatedAt: _updated,
+    nextRunAt: _next,
+    ...configured
+  } = automation
   return configured
 }
 
@@ -156,6 +163,20 @@ export async function requestAutomationDispatch(
       : describeOfflineWslRefusal(target)
   if (stopped) {
     return refuse(stopped)
+  }
+  if (ctx.beforeClaim) {
+    run = readRun()
+    if (run.status !== 'pending') {
+      return returnDurable(run)
+    }
+    const current = ctx.store.listAutomations().find((a) => a.id === automation.id)
+    if (!current) {
+      return returnDurable(run)
+    }
+    const deferred = ctx.beforeClaim(current, run)
+    if (deferred) {
+      return deferred
+    }
   }
   await ctx.runs.updateRun({
     runId: run.id,

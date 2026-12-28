@@ -113,7 +113,8 @@ export function createAutomationRun(
   // Chosen ahead when something must name the run before it exists.
   id: string = randomUUID(),
   startedBy?: AutomationRunStarter,
-  rerunOf?: ReadonlyAutomationRun
+  rerunOf?: ReadonlyAutomationRun,
+  ownerRun = false
 ): AutomationRun {
   const rerun = rerunOf && {
     sourceRunId: rerunOf.id,
@@ -163,9 +164,9 @@ export function createAutomationRun(
     ...(automation.priority === 'low'
       ? {
           lowPriority: true,
+          ...(ownerRun ? { ownerRun: true as const } : {}),
           priorityWait:
-            (trigger !== 'manual' || startedBy) &&
-            operations.state.settings?.lowPriorityWork !== 'run'
+            !ownerRun && operations.state.settings?.lowPriorityWork !== 'run'
               ? operations.state.settings?.lowPriorityWork
               : undefined
         }
@@ -266,6 +267,9 @@ export function updateAutomationRun(
   const updated: AutomationRun = {
     ...current,
     status: result.status,
+    ...(result.status === 'pending' && result.priorityWait
+      ? { priorityWait: result.priorityWait }
+      : {}),
     sessionKind: result.sessionKind ?? current.sessionKind,
     chatSessionId: Object.hasOwn(result, 'chatSessionId')
       ? (result.chatSessionId ?? null)
@@ -297,7 +301,7 @@ export function updateAutomationRun(
         ? guarded.previous.error
         : (result.error ?? null),
     ...resultErrorCodeFields(result, guarded.previous),
-    startedAt: current.startedAt ?? now,
+    startedAt: result.status === 'pending' ? current.startedAt : (current.startedAt ?? now),
     dispatchedAt:
       result.status === 'dispatched' ? (result.dispatchedAt ?? now) : current.dispatchedAt,
     ...(result.handledInTurn ? { handledInTurn: true as const } : {}),

@@ -1,5 +1,9 @@
 import { OrchestrationStore } from '../orchestration-store'
-import { isStopStrandedByAnotherRuntime, isWorkerStoppable } from './worker-awaiting-agent-stage'
+import {
+  waitingForPriority,
+  isStopStrandedByAnotherRuntime,
+  isWorkerStoppable
+} from './worker-awaiting-agent-stage'
 import type { DispatchContextRow, WorkerDispatchRow } from '../orchestration-records'
 import { OrchestrationError } from '../../orchestration-error'
 import {
@@ -110,8 +114,12 @@ export class WorkerStopStore extends OrchestrationStore {
             capability_revoked_at: dispatch.capability_revoked_at ?? new Date().toISOString()
           }
         })
-        reconcileTaskAfterDispatchInterruption(this.orchestration, dispatch.task_id, dispatchId)
-        this.orchestration.questions.closeQuestionsForDispatch(dispatchId)
+        if (waitingForPriority(worker)) {
+          this.settleInTransaction(dispatchId)
+        } else {
+          reconcileTaskAfterDispatchInterruption(this.orchestration, dispatch.task_id, dispatchId)
+          this.orchestration.questions.closeQuestionsForDispatch(dispatchId)
+        }
         this.db.exec('COMMIT')
         return {
           disposition: 'stopping',
@@ -130,44 +138,7 @@ export class WorkerStopStore extends OrchestrationStore {
     return this.notifyCrewAfter('settleWorkerStop', dispatchId, () => {
       this.db.exec('BEGIN IMMEDIATE')
       try {
-        const worker = this.orchestration.workerDispatches.getWorkerDispatch(dispatchId)
-        const dispatch = this.orchestration.dispatches.getDispatchContextById(dispatchId)
-        if (!worker || !dispatch || !['stopping', 'stop_unknown'].includes(worker.state)) {
-          throw new OrchestrationError(
-            'dispatch_inactive',
-            `Dispatch ${dispatchId} is not stopping.`
-          )
-        }
-        const unproven = isStopTurnUnproven(worker)
-        transitionLifecycleWithDb(this.db, {
-          entity: 'worker',
-          id: dispatchId,
-          from: worker.state,
-          to: unproven ? 'abandoned' : 'stopped',
-          projection: {
-            ...(unproven ? {} : { stage: 'process_stopped' }),
-            last_error: unproven ? (end?.error ?? null) : null,
-            updated_at: new Date().toISOString()
-          }
-        })
-        if (['pending', 'dispatched'].includes(dispatch.status)) {
-          transitionLifecycleWithDb(this.db, {
-            entity: 'dispatch',
-            id: dispatchId,
-            from: dispatch.status,
-            to: 'failed',
-            projection: { completed_at: new Date().toISOString(), last_failure: 'stopped' }
-          })
-        }
-        reconcileTaskAfterDispatchInterruption(this.orchestration, dispatch.task_id, dispatchId)
-        // Move helper mail received while the creator was stopping.
-        this.orchestration.questions.closeQuestionsForDispatch(dispatchId)
-        // Mail it never read stays for the next send, as a report would keep it.
-        markUnreadFollowUpMail(this.orchestration, dispatchId)
-        // An exited process no longer pins the Run; an agent that quit left its pane open.
-        if (end?.processExited !== false) {
-          releaseExitedWorkerTerminalInTransaction(this.orchestration, dispatchId)
-        }
+        this.settleInTransaction(dispatchId, end)
         this.db.exec('COMMIT')
         return this.orchestration.workerDispatches.getWorkerDispatch(dispatchId)!
       } catch (error) {
@@ -175,6 +146,44 @@ export class WorkerStopStore extends OrchestrationStore {
         throw error
       }
     })
+  }
+
+  private settleInTransaction(dispatchId: string, end?: StoppedAgentEnd) {
+    const worker = this.orchestration.workerDispatches.getWorkerDispatch(dispatchId)
+    const dispatch = this.orchestration.dispatches.getDispatchContextById(dispatchId)
+    if (!worker || !dispatch || !['stopping', 'stop_unknown'].includes(worker.state)) {
+      throw new OrchestrationError('dispatch_inactive', `Dispatch ${dispatchId} is not stopping.`)
+    }
+    const unproven = isStopTurnUnproven(worker)
+    transitionLifecycleWithDb(this.db, {
+      entity: 'worker',
+      id: dispatchId,
+      from: worker.state,
+      to: unproven ? 'abandoned' : 'stopped',
+      projection: {
+        ...(unproven ? {} : { stage: 'process_stopped' }),
+        last_error: unproven ? (end?.error ?? null) : null,
+        updated_at: new Date().toISOString()
+      }
+    })
+    if (['pending', 'dispatched'].includes(dispatch.status)) {
+      transitionLifecycleWithDb(this.db, {
+        entity: 'dispatch',
+        id: dispatchId,
+        from: dispatch.status,
+        to: 'failed',
+        projection: { completed_at: new Date().toISOString(), last_failure: 'stopped' }
+      })
+    }
+    reconcileTaskAfterDispatchInterruption(this.orchestration, dispatch.task_id, dispatchId)
+    // Move helper mail received while the creator was stopping.
+    this.orchestration.questions.closeQuestionsForDispatch(dispatchId)
+    // Mail it never read stays for the next send, as a report would keep it.
+    markUnreadFollowUpMail(this.orchestration, dispatchId)
+    // An exited process no longer pins the Run; an agent that quit left its pane open.
+    if (end?.processExited !== false) {
+      releaseExitedWorkerTerminalInTransaction(this.orchestration, dispatchId)
+    }
   }
 
   reconcileFederatedWorkerStop(

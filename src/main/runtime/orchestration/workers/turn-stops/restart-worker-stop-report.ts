@@ -9,6 +9,8 @@ import type { AgentSessionJournal } from '../../../../native-chat/agent-session-
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { crashCutResumeMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-crash-cut-marker'
 import { restartCutOfMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-witnesses'
+import { waitingForPriority } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
+import { workerStartOptions } from '../launch/worker-launch-observation'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { StructuredAgentSessionRestartCut } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-resume-contract'
 import { PrioritySemaphore } from '../../../../../shared/concurrency/priority-semaphore'
@@ -41,6 +43,7 @@ export type RestartWorkerStopReportDeps = {
   reportRestingPane: (paneKey: string) => Promise<void>
   /** A start whose turn was never seen begin, or that the restart cut, reported once. */
   reportUnconfirmedStart: (dispatchId: string) => Promise<void>
+  recoverPriorityWorkers?: () => Promise<void>
   /** Re-arms the notice of a recorded background wait from its turn end; others are left alone.
    *  Returns the report of a wait whose agent may be gone, for the Dispatch's own visit. */
   armBackgroundWait?: (dispatchId: string) => (() => Promise<void>) | undefined
@@ -296,6 +299,14 @@ function missedCloseFence(
     : undefined
 }
 
+function needsPriorityRecovery(worker: WorkerDispatchRow | undefined): boolean {
+  return (
+    waitingForPriority(worker) ||
+    (worker?.start_options?.includes('"priority"') === true &&
+      workerStartOptions(worker.start_options).priority === 'low')
+  )
+}
+
 export async function reportWorkerStopsAcrossRestart(
   deps: RestartWorkerStopReportDeps
 ): Promise<void> {
@@ -377,6 +388,7 @@ export async function reportWorkerStopsAcrossRestart(
   }
   // A chat whose cut still waits on a person's decision stays silent until that person acts.
   const awaitingDecision = offered && new Set([...offered.keys()].map(root))
+  let recoverPriority = deps.recoverPriorityWorkers
   for (const dispatchId of openDispatchIds(db)) {
     // Re-read: an earlier report, a worker's own report or the terminal sweep may have closed it.
     const dispatch = db.dispatches.getDispatchContextById(dispatchId)
@@ -384,7 +396,11 @@ export async function reportWorkerStopsAcrossRestart(
       continue
     }
     const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
-    if (worker?.stage === 'waiting_priority') {
+    if (recoverPriority && needsPriorityRecovery(worker)) {
+      await recoverPriority()
+      recoverPriority = undefined
+    }
+    if (waitingForPriority(worker)) {
       continue
     }
     const state = worker?.state

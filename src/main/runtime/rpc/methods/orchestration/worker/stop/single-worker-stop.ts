@@ -180,7 +180,6 @@ async function stopLocalWorker(
     }
   }
   if (waitingForPriority(worker)) {
-    db.workerStops.settleWorkerStop(dispatchId)
     lowPriorityWork(runtime.requireStore()).finish(dispatchId)
     runtime.notifyMessageArrived(`dispatch:${dispatchId}`, 'status')
     return { dispatchId, state: 'stopped', alreadySettled: false, processAction: 'none' }

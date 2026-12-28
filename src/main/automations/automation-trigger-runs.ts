@@ -29,6 +29,7 @@ export type AutomationTriggerRunContext = {
     }> &
     Partial<Pick<Store, 'listAutomationRunsByAutomation'>>
   runs: AutomationRunWriter
+  reconcileWaiting?(automation: Automation, run: AutomationRun): void
   /** The wait the wake gate imposed before this scheduler pass. */
   wakeGateDelayMs: number
   /** The automation's dispatch lane; the operation must not dispatch itself. */

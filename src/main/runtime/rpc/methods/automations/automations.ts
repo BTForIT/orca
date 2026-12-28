@@ -1,3 +1,5 @@
+import { isPersonCaller } from '../orchestration/access/worker-approval-access'
+import { fromOwnersTerminal } from '../bots/access/owner-turn'
 import { AUTOMATION_OWNER_FENCING_RUNTIME_CAPABILITY } from '../../../../../shared/automations/automation-runtime-capabilities'
 import type { AutomationOwnerPrecondition } from '../../../../../shared/automations/ownership/automation-owner-precondition'
 import { remoteRpcContentBudget } from '../../../../../shared/remote-runtime/rpc/remote-rpc-content-budget'
@@ -34,6 +36,10 @@ import {
   assertWslMoveAutomationRunsHere,
   withoutWslMoveHostHeldAutomations
 } from '../../../../persistence/moving-wsl-projects/quiescence/wsl-move-host-held-automations'
+
+function ownerRun(context: RpcContext) {
+  return (!context.plugin && isPersonCaller(context)) || fromOwnersTerminal(context)
+}
 
 const userDataPath = (): string => getAppEnvironment().getPath('userData')
 
@@ -205,7 +211,8 @@ export const AUTOMATION_METHODS = [
           run: await context.runtime.runAutomationNow(
             params.id,
             mutationOwner(params.id, params.expectedOwner, context),
-            caller ? { sessionId: caller } : undefined
+            caller ? { sessionId: caller } : undefined,
+            await ownerRun(context)
           )
         }
       })
@@ -227,7 +234,8 @@ export const AUTOMATION_METHODS = [
           run: await context.runtime.rerunAutomation(
             params.automationId,
             params.runId,
-            mutationOwner(params.automationId, params.expectedOwner, context)
+            mutationOwner(params.automationId, params.expectedOwner, context),
+            await ownerRun(context)
           )
         }
       })

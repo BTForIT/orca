@@ -76,7 +76,7 @@ function resolveAnchorRowId(
 }
 
 type WorkerTerminalListingParams = {
-  lowPriority?: boolean
+  lowPrioritySince?: string
   runId?: string
   limit?: number
   after?: WorkerTerminalOrderingKey
@@ -86,6 +86,7 @@ type WorkerTerminalListingParams = {
 }
 
 type ListedWorkerTerminal = {
+  priorityOptions?: string
   dispatchId: string
   taskId: string
   runId: string
@@ -120,11 +121,15 @@ export function listWorkerTerminalResources(
     where.push('d.run_id = ?')
     values.push(params.runId)
   }
-  if (params.lowPriority) {
-    where.push(`w.state IN ('starting', 'ready')
-      AND json_extract(w.start_options, '$.priority') = 'low'
+  if (params.lowPrioritySince) {
+    where.push(`(w.state IN ('starting', 'ready') OR (w.state='start_unknown' AND w.stage='agent_starting'))
+      AND (w.stage IN ('waiting_priority','priority_admitted') OR
+        (w.state='ready' AND w.agent_terminal_handle IS NOT NULL) OR
+        julianday(w.updated_at) >= julianday(?))
+      AND CASE WHEN json_valid(w.start_options) THEN json_extract(w.start_options, '$.priority') END = 'low'
       AND NOT EXISTS (SELECT 1 FROM worker_presence p
                       WHERE p.dispatch_id = d.id AND p.presence != 'working')`)
+    values.push(params.lowPrioritySince)
   }
   if (params.dispatchIds) {
     if (params.dispatchIds.length === 0) {
@@ -182,6 +187,7 @@ export function listWorkerTerminalResources(
               COALESCE(r.pane_key, d.assignee_pane_key) AS raw_pane_key,
               COALESCE(w.worktree_id, r.worktree_id) AS worktree_id,
               w.stage AS worker_stage,
+              ${params.lowPrioritySince ? "CASE WHEN w.stage IN ('waiting_priority','priority_admitted') THEN w.start_options END AS priority_options," : ''}
               ${WORKER_TERMINAL_HANDED_ON_TO_SQL} AS handed_on_to,
               t.parent_id AS parent_task_id,
               d.task_id, d.run_id, d.status AS dispatch_status,
@@ -209,6 +215,7 @@ export function listWorkerTerminalResources(
     raw_pane_key: string | null
     worktree_id: string | null
     worker_stage: string | null
+    priority_options?: string | null
     handed_on_to: string | null
     parent_task_id: string | null
     task_id: string
@@ -241,6 +248,7 @@ export function listWorkerTerminalResources(
       workerState: row.worker_state,
       dispatchStatus: row.dispatch_status,
       workerStage: row.worker_stage,
+      ...(row.priority_options ? { priorityOptions: row.priority_options } : {}),
       agentTerminalHandle,
       paneKey,
       worktreeId: row.worktree_id,

@@ -1,3 +1,4 @@
+import { waitingForPriority } from './worker-awaiting-agent-stage'
 import type { OrchestrationDb } from '../orchestration-db'
 import type { WorkerDispatchRow } from '../orchestration-records'
 import { isStructuredWorkerHandle } from '#shared/orchestration/workers/structured-worker-handle'
@@ -27,7 +28,7 @@ export function settleRestartCutWorkerStart(
   const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
   if (
     worker?.state !== 'starting' ||
-    worker.stage === 'waiting_priority' ||
+    waitingForPriority(worker) ||
     worker.runtime_epoch === runtimeId
   ) {
     return worker

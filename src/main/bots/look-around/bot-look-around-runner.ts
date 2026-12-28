@@ -54,7 +54,10 @@ export const LOOK_FAILURE_CODES = {
 const LOOK_FAILURES = botFailureEnglishTable(LOOK_FAILURE_CODES)
 
 type LookNowRefusal = 'not_found' | 'unsupported' | 'off' | 'paused' | 'running' | 'held'
-type LookNowOutcome = { started: true } | { refused: LookNowRefusal }
+type LookNowOutcome =
+  | { started: true }
+  | { queued: true; priorityWait: 'slow' }
+  | { refused: LookNowRefusal }
 
 function failureOf(ended: BotTurnEnd | 'timed_out'): string | undefined {
   if (ended === 'timed_out') {
@@ -172,11 +175,11 @@ export class BotLookAroundRunner {
     }
   }
 
-  private schedule(bot: Bot, slot?: number): void {
+  private schedule(bot: Bot, slot?: number): boolean {
     const queue = this.deps.lowPriority
     if (!queue) {
       void this.run(bot, slot)
-      return
+      return false
     }
     const id = `look:${bot.id}`
     const state = this.deps.store.get(bot.id)
@@ -217,6 +220,7 @@ export class BotLookAroundRunner {
     if (waiting && state.queuedAt === undefined) {
       this.change(bot.id, (current) => ({ ...current, queuedAt: since, queuedSlot: slot }))
     }
+    return waiting
   }
 
   /** Starts a look now, as Settings' Look now and a new bot's onboarding do. */
@@ -242,8 +246,7 @@ export class BotLookAroundRunner {
     const now = this.deps.now()
     // Asking for a look is a conversation of its own, so it arms the schedule too.
     this.change(bot.id, (state) => ({ ...state, armedAt: state.armedAt ?? now }))
-    this.schedule(bot)
-    return { started: true }
+    return this.schedule(bot) ? { queued: true, priorityWait: 'slow' } : { started: true }
   }
 
   private closeAbandoned(bots: readonly Bot[], now: number): void {

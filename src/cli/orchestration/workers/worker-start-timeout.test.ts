@@ -1,3 +1,4 @@
+import { assertAutomationFieldsSupported } from '../../automations/automation-host-support'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -229,5 +230,34 @@ test.each([
     })
     expect(calls.map(({ method }) => method)).not.toContain('orchestration.workerRetain')
     expect(printed).toEqual([])
+  }
+)
+
+test.each(['automation', 'worker'])(
+  'refuses an explicit low %s on a host that would drop priority',
+  async (kind) => {
+    const client = new RuntimeClient(tmpdir(), 1000, null, null)
+    vi.spyOn(client, 'call').mockResolvedValue({
+      id: 'status',
+      ok: true,
+      result: { capabilities: [ORCHESTRATION_CONTRACT_RUNTIME_CAPABILITY] },
+      _meta: { runtimeId: 'host' }
+    })
+    const flags = new Map([
+      ['priority', 'low'],
+      ['agent', 'codex'],
+      ['from', 'term_fixture'],
+      ['task', 'task']
+    ])
+    const operation =
+      kind === 'worker'
+        ? ORCHESTRATION_WORKER_LAUNCH_HANDLER['orchestration worker-start']({
+            flags,
+            client,
+            cwd: tmpdir(),
+            json: true
+          })
+        : assertAutomationFieldsSupported(client, { priority: 'low' })
+    await expect(operation).rejects.toMatchObject({ code: 'incompatible_runtime' })
   }
 )

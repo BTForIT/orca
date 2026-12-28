@@ -4,10 +4,10 @@ type Host = { getSettings(): { lowPriorityWork?: LowPriorityMode } }
 type Job = {
   id: string
   since: number
-  active: () => boolean | Promise<boolean>
+  active: (pass: object) => boolean | Promise<boolean>
   start: () => void
   skipOnHold?: () => void
-  waiting?: () => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
+  waiting?: (pass: object) => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
 }
 
 const hosts = new WeakMap<Host, LowPriorityWork>()
@@ -34,6 +34,10 @@ export class LowPriorityWork {
     return this.pending.has(id) || this.running.has(id)
   }
 
+  get idle(): boolean {
+    return this.pending.size === 0 && this.running.size === 0
+  }
+
   get waiting(): number {
     return this.pending.size
   }
@@ -50,6 +54,25 @@ export class LowPriorityWork {
       this.drain()
     }
     return this.pending.has(job.id)
+  }
+
+  // A lane or an item read can outlive admission. Restore the original arrival time on deferral.
+  recheck(id: string): 'hold' | 'slow' | undefined {
+    const job = this.running.get(id)
+    const mode = this.mode()
+    if (!job || mode === 'run' || (mode === 'slow' && this.running.size === 1)) {
+      return
+    }
+    this.running.delete(id)
+    this.pending.set(id, job)
+    return mode
+  }
+
+  promote(id: string): void {
+    const job = this.pending.get(id)
+    if (job) {
+      this.launch(job)
+    }
   }
 
   track(job: Job): void {
@@ -107,11 +130,15 @@ export class LowPriorityWork {
   }
 
   async tick(): Promise<void> {
-    for (const [id, job] of this.pending) {
+    const pass = {}
+    const running = [...this.running]
+    // A provisional promotion may requeue itself while the item read is in flight.
+    const pending = [...this.pending]
+    for (const [id, job] of pending) {
       if (!job.waiting) {
         continue
       }
-      const action = await job.waiting()
+      const action = await job.waiting(pass)
       if (this.pending.get(id) !== job) {
         continue
       }
@@ -121,9 +148,9 @@ export class LowPriorityWork {
         this.launch(job)
       }
     }
-    for (const [id, job] of this.running) {
+    for (const [id, job] of running) {
       try {
-        if (!(await job.active()) && this.running.get(id) === job) {
+        if (!(await job.active(pass)) && this.running.get(id) === job) {
           this.running.delete(id)
         }
       } catch (error) {

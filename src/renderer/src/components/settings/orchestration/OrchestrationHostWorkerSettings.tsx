@@ -108,9 +108,11 @@ export function OrchestrationHostWorkerSettings({
         setting="lowPriorityWork"
         label={priorityTitle}
         labelAccessory={
-          waiting !== undefined && mode
-            ? t('auto.components.automations.priority.count', '{{waiting}} waiting', { waiting })
-            : undefined
+          waiting !== undefined && mode ? (
+            <span className="text-sm text-muted-foreground">
+              {t('auto.components.automations.priority.count', '{{waiting}} waiting', { waiting })}
+            </span>
+          ) : undefined
         }
         description={
           note(priority.readOnly ? 'read-only' : priority.setting.state) ??
