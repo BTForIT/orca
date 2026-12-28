@@ -1,3 +1,4 @@
+import type { LowPriorityMode } from '../job-priority'
 import type { ThreadRowDisplay } from './thread-row-display'
 import type { AgentLaunchChoices } from '../agent-launch/choices/agent-launch-choices'
 import type { TelemetrySettings } from '../telemetry/telemetry-settings-types'
@@ -247,6 +248,7 @@ export type GlobalSettings = GlobalSettingsBase & {
   showTasksButton: boolean
   /** Only toggles the sidebar shortcut; Automations stay reachable from Settings/View menu. */
   showAutomationsButton?: boolean
+  lowPriorityWork?: LowPriorityMode
   /** Deprecated: Artifacts are always available. Use showArtifactsButton for sidebar visibility. */
   artifactsEnabled?: boolean
   /** Capability gate for public artifact publishing; on for new profiles, enforced in main, not just the UI. */

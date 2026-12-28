@@ -156,6 +156,8 @@ export type AutomationRun = {
   /** Set on a Rerun: the run it was started from, and the first run of that chain. */
   rerun?: { sourceRunId: string; originalRunId: string }
   status: AutomationRunStatus
+  lowPriority?: boolean
+  priorityWait?: 'hold' | 'slow'
   trigger: AutomationRunTrigger
   workspaceId: string | null
   /** Keep run history understandable after workspace deletion removes live metadata. */

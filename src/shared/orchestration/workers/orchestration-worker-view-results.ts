@@ -11,6 +11,7 @@ export type WorkerProjection = {
   /** `modelWait`: working, but its model has sent nothing since `since` (absent from older hosts). */
   stage: {
     activity: string
+    detail?: string | null
     backgroundWait?: { since: number; commands: string[] }
     modelWait?: { since: number; toolReturnedAt?: number }
   }

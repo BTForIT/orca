@@ -11,6 +11,9 @@ function refusalCode(error: unknown): string {
 }
 
 function lookNowRefusalText(code: string): string {
+  if (code.includes('look_now_held')) {
+    return translate('bots.upNext.lookNowHeld', 'Low-priority work is on hold.')
+  }
   if (code.includes('look_now_running')) {
     return translate('bots.upNext.lookNowRunning', 'Already looking around.')
   }

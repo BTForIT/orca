@@ -1,3 +1,4 @@
+import { lowPriorityWork } from '../../automations/low-priority-work'
 // The runtime's one Look around runner, shared by the scheduler tick, Look now and a bot's onboarding.
 import {
   onSavedAccountSelected,
@@ -40,6 +41,7 @@ export function runtimeLookAroundRunner(runtime: OrcaRuntimeService): BotLookAro
     return existing
   }
   const runner = new BotLookAroundRunner({
+    lowPriority: lowPriorityWork(runtime.requireStore()),
     bots: () => (runtime.bots.enabled() ? runtime.bots.list() : []),
     unsettled: runtime.unsettledBotSessions,
     store: runtime.lookAround,

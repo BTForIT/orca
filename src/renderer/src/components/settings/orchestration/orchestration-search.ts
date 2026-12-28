@@ -50,6 +50,7 @@ const getAllOrchestrationPaneSearchEntries = createLocalizedCatalog(() => [
       ['auto.components.settings.orchestration.search.7ad948b714', 'task'],
       ['auto.components.settings.orchestration.search.ca54c69806', 'DAG'],
       ['auto.components.settings.orchestration.search.741dfc03fa', 'worker'],
+      ['auto.components.automations.priority.setting', 'Low-priority work'],
       ['auto.components.settings.orchestration.search.21c28ccdf7', 'coordinator'],
       ['auto.components.settings.orchestration.search.32c5098e7b', 'claude'],
       ['auto.components.settings.orchestration.search.f278fd04db', 'codex'],

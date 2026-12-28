@@ -33,17 +33,30 @@ export function AutomationRunStatusDot({
 /** Dot + status word, the one way run status is drawn; a failure reads in red. */
 export function AutomationRunStatusLabel({
   status,
+  priorityWait,
   pill = false,
   className
 }: {
   status: AutomationRunStatus
   /** A soft-tinted pill for the run page header. */
+  priorityWait?: 'hold' | 'slow'
   pill?: boolean
   className?: string
 }): React.JSX.Element {
   const t = useTranslate()
   const tone = getToneForAutomationRunStatus(status)
-  const label = getAutomationRunStatusLabel(status, t)
+  const label =
+    priorityWait === 'hold'
+      ? t('auto.components.automations.priority.held', 'Waiting · Low priority on hold')
+      : priorityWait === 'slow'
+        ? t('auto.components.automations.priority.slow', 'Waiting · Earlier low-priority work')
+        : getAutomationRunStatusLabel(status, t)
+  const summary =
+    priorityWait === 'hold'
+      ? t('auto.components.automations.priority.heldShort', 'Waiting · Hold')
+      : priorityWait === 'slow'
+        ? t('auto.components.automations.priority.slowShort', 'Waiting · Slow')
+        : label
   return (
     <span
       title={label}
@@ -56,7 +69,7 @@ export function AutomationRunStatusLabel({
       )}
     >
       <AutomationRunStatusDot status={status} />
-      <span className="min-w-0 truncate">{label}</span>
+      <span className="min-w-0 truncate">{pill ? label : summary}</span>
     </span>
   )
 }

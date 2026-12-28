@@ -227,11 +227,12 @@ export class WorkerStartStore extends OrchestrationStore {
           .prepare(
             `INSERT INTO worker_dispatches (
            dispatch_id, runtime_epoch, state, stage, start_options
-         ) VALUES (?, ?, 'starting', 'accepted', ?)`
+         ) VALUES (?, ?, 'starting', ?, ?)`
           )
           .run(
             id,
             params.runtimeEpoch ?? null,
+            params.waitingForPriority ? 'waiting_priority' : 'accepted',
             JSON.stringify(
               questionInferred
                 ? { ...Object(params.startOptions), questionInferred }

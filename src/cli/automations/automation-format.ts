@@ -1,3 +1,4 @@
+import { priorityWaitReason } from '#shared/job-priority'
 // Use authority-projected owners: stored target fields survive host removal and re-registration.
 
 import type { Automation } from '../../shared/automations/automation-definition'
@@ -281,6 +282,7 @@ export function formatAutomationRun(
     `automationId: ${result.run.automationId}`,
     `title: ${result.run.title}`,
     `status: ${result.run.status}`,
+    ...(result.run.priorityWait ? [priorityWaitReason(result.run.priorityWait)] : []),
     ...(result.run.waiting
       ? [`waiting: ${formatAutomationRunWaitingDetail(result.run.waiting)}`]
       : []),

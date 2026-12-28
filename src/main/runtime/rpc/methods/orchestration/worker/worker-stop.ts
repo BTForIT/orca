@@ -1,5 +1,8 @@
 import { afterWorkerStartWait } from './start/readiness/worker-start-waits'
-import { isWorkerAwaitingAgent } from '../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
+import {
+  isWorkerAwaitingAgent,
+  waitingForPriority
+} from '../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { mapWithConcurrency } from '../../../../../../shared/concurrency/map-with-concurrency'
@@ -78,7 +81,7 @@ async function stopHelpers(
       const worker = settleRestartCutStart(db, dispatchId, runtime)
       const state = worker?.state
       // One still waiting on its agent has typed nothing, and no start receipt will stop it later.
-      if (state === 'starting' && !isWorkerAwaitingAgent(worker)) {
+      if (state === 'starting' && !isWorkerAwaitingAgent(worker) && !waitingForPriority(worker)) {
         return [
           { ...helper, outcome: 'starting', state },
           ...(await stopHelpers(runtime, dispatchId, mutation))

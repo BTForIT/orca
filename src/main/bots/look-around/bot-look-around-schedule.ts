@@ -57,6 +57,7 @@ export function lookAroundDueAt(
   )
   if (
     slot === null ||
+    slot <= (state.skippedThrough ?? 0) ||
     slot < firstAllowedAt(setting, state.armedAt) ||
     slot < startOfLocalDay(now) ||
     slot + spread < (setting.since ?? 0) ||

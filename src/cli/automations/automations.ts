@@ -1,3 +1,4 @@
+import { LOW_PRIORITY_MODES, type LowPriorityMode } from '#shared/job-priority'
 import { jobPriorityFlag } from '../arguments/job-priority'
 import type {
   Automation,
@@ -113,6 +114,30 @@ async function resolveAutomationMutationState(
 export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
   ...AUTOMATION_EVENT_TRIGGER_HANDLERS,
   ...AUTOMATION_RUN_CANCEL_HANDLERS,
+  'automations low-priority': async ({ client, flags, json }) => {
+    const value = getPresentStringFlag(flags, 'mode')
+    if (value !== undefined) {
+      const lowPriorityWork = LOW_PRIORITY_MODES.find((mode) => mode === value)
+      if (!lowPriorityWork) {
+        throw new RuntimeClientError('invalid_argument', '--mode must be run, slow or hold.')
+      }
+      await client.call('settings.update', { lowPriorityWork })
+    }
+    const reply = await client.call<{
+      settings: { lowPriorityWork?: LowPriorityMode }
+      lowPriorityWaiting?: number
+    }>('settings.get')
+    const mode = reply.result.settings.lowPriorityWork
+    if (!mode) {
+      throw new RuntimeClientError('incompatible_runtime', 'This host has no low-priority setting.')
+    }
+    const waiting = reply.result.lowPriorityWaiting ?? 0
+    printResult(
+      { ...reply, result: { mode, waiting } },
+      json,
+      () => `Low-priority work: ${mode} (${waiting} waiting)`
+    )
+  },
   'automations list': async ({ client, json }) => {
     const listed = await client.call<AutomationListPayload>('automation.list')
     printAutomationResult(await withWontFire(client, listed), json, formatAutomationList)

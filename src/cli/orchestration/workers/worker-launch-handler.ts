@@ -127,10 +127,11 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
           process.stderr.write(`${wakeNote}\n`)
         }
       })
-    if (result.result.state !== 'ready') {
+    if (result.result.state !== 'ready' && result.result.stage !== 'waiting_priority') {
       process.exitCode = 1
     }
     const keepOpenState =
+      result.result.stage !== 'waiting_priority' &&
       (flags.has('keep-open') ||
         (result.result.keepOpenByDefault ?? startsInNewWorkspace(flags))) &&
       isLiveWorkerStart(result.result)

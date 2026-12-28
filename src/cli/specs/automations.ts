@@ -19,9 +19,23 @@ const AUTOMATION_TARGET_FLAGS = [
 const AUTOMATION_SCHEDULE_FLAGS = ['trigger', 'schedule', 'time', 'day', 'timezone']
 const AUTOMATION_PRECHECK_FLAGS = ['precheck', 'precheck-timeout']
 const AUTOMATION_STATE_SWITCHES = ['enabled', 'disabled', 'reuse-session', 'fresh-session']
-const AUTOMATION_STATE_FLAGS = [...AUTOMATION_STATE_SWITCHES, 'priority', 'missed-run-grace-minutes']
+const AUTOMATION_STATE_FLAGS = [
+  ...AUTOMATION_STATE_SWITCHES,
+  'priority',
+  'missed-run-grace-minutes'
+]
 
 export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
+  {
+    path: ['automations', 'low-priority'],
+    summary: 'Read or change how this host starts low-priority work',
+    usage: 'orca automations low-priority [--mode run|slow|hold] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'mode'],
+    notes: [
+      'Run starts all jobs. Slow runs one low job at a time. Hold pauses new low jobs.',
+      'Only the owner can change this outside a bot chat. Running jobs keep going.'
+    ]
+  },
   {
     path: ['automations', 'list'],
     summary: 'List scheduled Orca automations',

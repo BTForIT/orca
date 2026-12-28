@@ -134,6 +134,9 @@ export function settleRestartCutStart(
 ): WorkerDispatchRow | undefined {
   const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
   const runtimeId = runtime.getRuntimeId()
+  if (worker?.stage === 'waiting_priority') {
+    return worker
+  }
   const cut = worker?.state === 'starting' && worker.runtime_epoch !== runtimeId
   // Older writers could submit while still at authority_attached.
   const chatBeforeBrief = cut && chatStartBeforeBrief(worker)

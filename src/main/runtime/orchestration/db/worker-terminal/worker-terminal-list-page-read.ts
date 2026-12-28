@@ -21,6 +21,7 @@ export type WorkerTerminalInventorySummary = {
 }
 
 export type WorkerTerminalListPageReadArgs =
+  | { mode: 'low_priority'; dispatchId?: string }
   | {
       mode: 'unpaged'
       runId?: string
@@ -72,12 +73,15 @@ export function readWorkerTerminalListPage(
   connection: OrchestrationDbConnection,
   args: WorkerTerminalListPageReadArgs
 ): WorkerTerminalListPageReadResult {
-  if (args.mode === 'unpaged') {
-    const rows = listWorkerTerminalResources(connection, {
-      runId: args.runId,
-      terminalState: args.terminalState,
-      limit: args.maxSnapshotRows + 1
-    })
+  if (args.mode === 'low_priority' || args.mode === 'unpaged') {
+    const options =
+      args.mode === 'low_priority'
+        ? { lowPriority: true, dispatchIds: args.dispatchId ? [args.dispatchId] : undefined }
+        : { runId: args.runId, terminalState: args.terminalState, limit: args.maxSnapshotRows + 1 }
+    const rows = listWorkerTerminalResources(connection, options)
+    if (args.mode === 'low_priority') {
+      return { kind: 'ok', rows: rows.filter((row) => !row.pendingApproval && !row.pendingInput) }
+    }
     if (rows.length > args.maxSnapshotRows) {
       return {
         kind: 'error',

@@ -218,6 +218,9 @@ export function exposeWorker(worker: WorkerDispatchRow) {
   if (startOptions && typeof startOptions === 'object' && 'itemWaitEvent' in startOptions) {
     delete startOptions.itemWaitEvent
   }
+  if (startOptions && typeof startOptions === 'object' && 'queuedLaunch' in startOptions) {
+    delete startOptions.queuedLaunch
+  }
   return {
     dispatchId: worker.dispatch_id,
     runtimeEpoch: worker.runtime_epoch,

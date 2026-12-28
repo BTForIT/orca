@@ -53,7 +53,7 @@ export const LOOK_FAILURE_CODES = {
 
 const LOOK_FAILURES = botFailureEnglishTable(LOOK_FAILURE_CODES)
 
-type LookNowRefusal = 'not_found' | 'unsupported' | 'off' | 'paused' | 'running'
+type LookNowRefusal = 'not_found' | 'unsupported' | 'off' | 'paused' | 'running' | 'held'
 type LookNowOutcome = { started: true } | { refused: LookNowRefusal }
 
 function failureOf(ended: BotTurnEnd | 'timed_out'): string | undefined {
@@ -109,7 +109,7 @@ export class BotLookAroundRunner {
       // Read every tick while a bot looks around, so the awake clock keeps sampling and sees a
       // sleep even on a host with no power events.
       const settled = bots.some((bot) => botLookAround(bot).on) && this.deps.power.settled()
-      const due: { bot: Bot; slot: number }[] = []
+      const due: { bot: Bot; slot?: number }[] = []
       for (const bot of bots) {
         const setting = botLookAround(bot)
         if (
@@ -125,6 +125,10 @@ export class BotLookAroundRunner {
           if (await this.deps.hadConversation(bot).catch(() => false)) {
             this.change(bot.id, (current) => ({ ...current, armedAt: current.armedAt ?? now }))
           }
+          continue
+        }
+        if (state.queuedAt !== undefined) {
+          due.push({ bot, slot: state.queuedSlot })
           continue
         }
         const account = this.deps.selectedAccount?.(bot.agent)
@@ -150,12 +154,68 @@ export class BotLookAroundRunner {
             await yieldToEventLoop()
           }
           if (!this.isRunning(bot.id)) {
-            void this.run(bot, slot)
+            this.schedule(bot, slot)
           }
         }
       }
     } finally {
       this.ticking = false
+    }
+  }
+
+  restoreQueued(): void {
+    for (const bot of this.deps.bots()) {
+      const state = this.deps.store.get(bot.id)
+      if (state.queuedAt !== undefined && !this.isRunning(bot.id)) {
+        this.schedule(bot, state.queuedSlot)
+      }
+    }
+  }
+
+  private schedule(bot: Bot, slot?: number): void {
+    const queue = this.deps.lowPriority
+    if (!queue) {
+      void this.run(bot, slot)
+      return
+    }
+    const id = `look:${bot.id}`
+    const state = this.deps.store.get(bot.id)
+    const since = state.queuedAt ?? this.deps.now()
+    const waiting = queue.enqueue({
+      id,
+      since,
+      active: () => this.running.has(bot.id),
+      skipOnHold: () => {
+        this.change(bot.id, (current) => ({
+          ...current,
+          skippedThrough: slot ?? current.skippedThrough,
+          queuedAt: undefined,
+          queuedSlot: undefined
+        }))
+      },
+      start: () => {
+        if (this.deps.store.get(bot.id).queuedAt !== undefined) {
+          this.change(bot.id, (current) => ({
+            ...current,
+            queuedAt: undefined,
+            queuedSlot: undefined
+          }))
+        }
+        const current = this.deps.bots().find((entry) => entry.id === bot.id)
+        if (
+          !current ||
+          current.paused ||
+          !botLookAround(current).on ||
+          !lookAroundSupported(current.agent)
+        ) {
+          queue.finish(id)
+          return
+        }
+        void this.run(current, slot).finally(() => queue.finish(id))
+      }
+    })
+    if (waiting && state.queuedAt === undefined) {
+      this.change(bot.id, (current) => ({ ...current, queuedAt: since, queuedSlot: slot }))
     }
   }
 
@@ -176,10 +236,13 @@ export class BotLookAroundRunner {
     if (!bot || refusal) {
       return { refused: refusal ?? 'not_found' }
     }
+    if (this.deps.lowPriority?.mode() === 'hold') {
+      return { refused: 'held' }
+    }
     const now = this.deps.now()
     // Asking for a look is a conversation of its own, so it arms the schedule too.
     this.change(bot.id, (state) => ({ ...state, armedAt: state.armedAt ?? now }))
-    void this.run(bot)
+    this.schedule(bot)
     return { started: true }
   }
 
@@ -213,7 +276,7 @@ export class BotLookAroundRunner {
     )
   }
 
-  /** `slot` is the scheduled slot it takes; Look now has none and is never held back. */
+  /** `slot` is the scheduled slot it takes; Look now has none. */
   private async run(bot: Bot, slot?: number): Promise<void> {
     const sessionId = randomUUID()
     this.running.add(bot.id)

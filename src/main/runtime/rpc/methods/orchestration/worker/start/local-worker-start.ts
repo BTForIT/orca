@@ -1,3 +1,4 @@
+import { startPriorityWorker, type QueuedLaunch } from './priority-worker-start'
 import { workerJobPriority } from '../../../bots/items/worker-origin'
 import { createLocalWorkerStartDispatch } from './local-worker-start-dispatch'
 import { resolveLocalWorkerStartLaunch } from './launch/worker-opencode-model-preflight'
@@ -108,7 +109,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     reopensTerminal: followUp?.reopensTerminal,
     resolvedLaunch
   })
-  let { mode } = preflight
+  const { mode } = preflight
   const { warning: retryLaunchWarning } = preflight
   if (followUp?.retainedChat) {
     await runtime.ensureStructuredAgentSessionHost()
@@ -119,9 +120,22 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
         receipt: reusedWorkerLaunchReceipt(runtime, preflight.launch.receipt, terminal)
       }
     : preflight.launch
-  const priority = await workerJobPriority(runtime, params)
-  const { run, started, retained, effects } = createLocalWorkerStartDispatch(args, {
+  const priority = followUp ? 'normal' : await workerJobPriority(runtime, params)
+  const plan: QueuedLaunch = {
+    params: { ...params, priority, spec: undefined },
+    requestedWorktree,
+    creationTarget,
+    resolvedWorktree,
+    mode,
+    parentPermission: args.parentPermission,
+    agent,
+    launch,
+    retryLaunchWarning,
+    since: Date.now()
+  }
+  const accepted = createLocalWorkerStartDispatch(args, {
     params: { ...params, priority },
+    queuedLaunch: priority === 'low' ? plan : undefined,
     requestedWorktree,
     createsWorktree,
     mode,
@@ -130,6 +144,30 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     agent,
     launchReceipt: launch.receipt
   })
+  const launchAccepted = () =>
+    launchAcceptedWorker(runtime, db, accepted, plan, recordStart, followUp, orchestrationMutation)
+  return priority === 'low'
+    ? startPriorityWorker(runtime, db, accepted, plan, launchAccepted)
+    : launchAccepted()
+}
+
+export type AcceptedWorker = ReturnType<typeof createLocalWorkerStartDispatch>
+
+export async function launchAcceptedWorker(
+  runtime: LocalWorkerStartRequest['runtime'],
+  db: LocalWorkerStartRequest['db'],
+  { run, started, retained, effects }: AcceptedWorker,
+  plan: QueuedLaunch,
+  recordStart: Awaited<ReturnType<typeof prepareWorkerStartCard>>,
+  followUp?: LocalWorkerStartRequest['followUp'],
+  orchestrationMutation?: LocalWorkerStartRequest['orchestrationMutation']
+): Promise<unknown> {
+  const { requestedWorktree, creationTarget, resolvedWorktree, agent, launch, retryLaunchWarning } =
+    plan
+  let { mode } = plan
+  const params = { ...plan.params, spec: started.task.spec }
+  const terminal = params.terminal && resolveDispatchAssigneeParty(params.terminal, db)
+  const chat = terminal ? chatAssigneeOf(terminal) : null
   releaseRetriedWorkerTerminal(runtime, db, params)
   if (params.terminal) {
     getWorkerTerminalAutoReleaseScheduler(runtime).holdForStart(
@@ -167,7 +205,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
       workerAddress: terminalHandle,
       task: task.spec,
       agent: agent ?? null,
-      followUp: args.followUp && { of: args.followUp.of, reopened: Boolean(placed?.reopened) }
+      followUp: followUp && { of: followUp.of, reopened: Boolean(placed?.reopened) }
     })
   }
   try {
@@ -183,7 +221,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
       orchestrationRunId: run.id,
       resolvedWorktree,
       mode,
-      parentPermission: args.parentPermission,
+      parentPermission: plan.parentPermission,
       agent,
       launch,
       effects,

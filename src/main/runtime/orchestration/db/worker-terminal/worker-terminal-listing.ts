@@ -76,6 +76,7 @@ function resolveAnchorRowId(
 }
 
 type WorkerTerminalListingParams = {
+  lowPriority?: boolean
   runId?: string
   limit?: number
   after?: WorkerTerminalOrderingKey
@@ -118,6 +119,12 @@ export function listWorkerTerminalResources(
   if (params.runId) {
     where.push('d.run_id = ?')
     values.push(params.runId)
+  }
+  if (params.lowPriority) {
+    where.push(`w.state IN ('starting', 'ready')
+      AND json_extract(w.start_options, '$.priority') = 'low'
+      AND NOT EXISTS (SELECT 1 FROM worker_presence p
+                      WHERE p.dispatch_id = d.id AND p.presence != 'working')`)
   }
   if (params.dispatchIds) {
     if (params.dispatchIds.length === 0) {

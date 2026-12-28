@@ -5,7 +5,11 @@ import {
   settleStopAfterClose
 } from './worker-stop-terminal-close'
 import { stopStructuredDispatch, unknownReceipt } from './structured-worker-dispatch-stop'
-import { isWorkerAwaitingAgent } from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
+import { lowPriorityWork } from '../../../../../../automations/low-priority-work'
+import {
+  isWorkerAwaitingAgent,
+  waitingForPriority
+} from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
 import { cancelWorkerStartWait } from '../start/readiness/worker-start-waits'
 import type { WorkerStopReceipt } from '../../../../../../../shared/orchestration/workers/orchestration-worker-stop-receipt'
 import { RemoteCapabilities, RemoteStopReceipt, remoteHelpers } from './worker-stop-remote-receipt'
@@ -156,7 +160,8 @@ async function stopLocalWorker(
   db: OrchestrationDb,
   dispatchId: string
 ): Promise<WorkerStopReceipt> {
-  const awaitingAgent = isWorkerAwaitingAgent(db.workerDispatches.getWorkerDispatch(dispatchId))
+  const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
+  const awaitingAgent = isWorkerAwaitingAgent(worker)
   const begun = db.workerStops.beginWorkerStop(dispatchId, runtime.getRuntimeId())
   cancelWorkerStartWait(dispatchId)
   if (begun.disposition === 'already_settled') {
@@ -173,6 +178,12 @@ async function stopLocalWorker(
       processAction: 'none' as const,
       warning: contextOnlyStopWarning(begun)
     }
+  }
+  if (waitingForPriority(worker)) {
+    db.workerStops.settleWorkerStop(dispatchId)
+    lowPriorityWork(runtime.requireStore()).finish(dispatchId)
+    runtime.notifyMessageArrived(`dispatch:${dispatchId}`, 'status')
+    return { dispatchId, state: 'stopped', alreadySettled: false, processAction: 'none' }
   }
   const handle = begun.worker.agent_terminal_handle
   if (!handle) {

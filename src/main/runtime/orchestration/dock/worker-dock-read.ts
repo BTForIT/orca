@@ -203,7 +203,7 @@ function readWorkerDockOnce(
       workers.length
         ? db.db
             .prepare(`SELECT f.dispatch_id, f.source, f.changed_at, f.report_id, f.reason,
-      w.start_options, w.created_at, w.last_error, w.state,
+      w.start_options, w.created_at, w.last_error, w.state, w.stage,
       EXISTS(SELECT 1 FROM federated_dispatches remote WHERE remote.dispatch_id = f.dispatch_id) AS remote, d.last_failure, d.progress_note, d.progress_updated_at, COALESCE(t.task_title, t.spec) AS title, t.display_name
       FROM json_each(?) selected CROSS JOIN worker_dock_facts f ON f.dispatch_id = selected.value
       CROSS JOIN worker_dispatches w ON w.dispatch_id = f.dispatch_id
@@ -231,7 +231,7 @@ function readWorkerDockOnce(
         model: workerLaunchModel(launch.launch),
         changedAt: identity.changedAt,
         startedAt: live?.startedAt ?? epoch(row.created_at),
-        reason: row.reason ?? null,
+        reason: row.stage === 'waiting_priority' ? 'waiting_priority' : (row.reason ?? null),
         ...(active && typeof row.progress_note === 'string' && row.progress_note
           ? {
               progressNote: row.progress_note,
@@ -239,7 +239,10 @@ function readWorkerDockOnce(
             }
           : {}),
         resultId: row.report_id ?? null,
-        stoppable: row.state === 'ready' || row.state === 'start_unknown',
+        stoppable:
+          row.state === 'ready' ||
+          row.state === 'start_unknown' ||
+          row.stage === 'waiting_priority',
         ownerActionsAvailable: row.remote !== 1,
         ...(paneKey ? { paneKey } : {})
       })

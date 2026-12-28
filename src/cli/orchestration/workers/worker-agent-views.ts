@@ -63,7 +63,10 @@ export const WORKER_SHOW_VIEW: OrchestrationAgentView<WorkerShowResult, WorkerSh
       liveness: livenessField(value.projection),
       activity: knownActivity(value.projection),
       lastActivity: lastActivity(value.projection),
-      progress: value.dispatch?.progressNote ?? undefined,
+      progress:
+        value.worker.stage === 'waiting_priority'
+          ? 'Waiting for low-priority work on this host. Do not start another worker.'
+          : (value.dispatch?.progressNote ?? undefined),
       progressAge: value.dispatch?.progressNote
         ? progressNoteAgeText(value.dispatch.progressUpdatedAt, Date.now())
         : undefined,
@@ -140,7 +143,10 @@ export const WORKER_LIST_VIEW: OrchestrationAgentView<ScopedWorkerList, WorkerLi
       return {
         dispatchId: worker.dispatchId,
         taskId: worker.taskId,
-        state: worker.workerState,
+        state:
+          projection?.stage.detail === 'waiting_priority'
+            ? 'waiting for low-priority work'
+            : worker.workerState,
         outcome:
           projection?.outcome && projection.outcome !== worker.workerState
             ? projection.outcome

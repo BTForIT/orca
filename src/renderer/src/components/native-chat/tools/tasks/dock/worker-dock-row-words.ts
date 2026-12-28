@@ -65,7 +65,10 @@ export function workerDockRowWords(
   const facts =
     row.facts ??
     (row.kind === 'worker' && row.model ? workerDockAgentFacts({ model: row.model }) : '')
-  const lead = lineLead(row, state, note)
+  const lead =
+    row.reason === 'waiting_priority'
+      ? t('auto.components.automations.priority.worker', 'Waiting for low-priority work to resume')
+      : lineLead(row, state, note)
   return {
     title,
     label: joined([

@@ -177,7 +177,14 @@ describe('a run that never launches', () => {
   it('keeps a low priority across a legacy edit and accepts an explicit promotion', async () => {
     const { store, automation } = await storeWithAutomation()
     const { name, prompt, agentId, rrule, dtstart } = automation
-    const parsed = AutomationCreate.parse({ name, prompt, agentId, rrule, dtstart, priority: 'low' })
+    const parsed = AutomationCreate.parse({
+      name,
+      prompt,
+      agentId,
+      rrule,
+      dtstart,
+      priority: 'low'
+    })
     const saved = store.createAutomation({ ...automation, priority: parsed.priority })
     const edit = AutomationUpdateFields.parse({ name: 'New title' })
     expect(store.updateAutomation(saved.id, edit).priority).toBe('low')

@@ -25,7 +25,11 @@ export function settleRestartCutWorkerStart(
   runtimeId: string
 ): WorkerDispatchRow | undefined {
   const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
-  if (worker?.state !== 'starting' || worker.runtime_epoch === runtimeId) {
+  if (
+    worker?.state !== 'starting' ||
+    worker.stage === 'waiting_priority' ||
+    worker.runtime_epoch === runtimeId
+  ) {
     return worker
   }
   return db.workerDispatches.markWorkerStartUnknown(

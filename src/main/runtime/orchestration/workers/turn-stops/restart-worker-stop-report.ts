@@ -383,7 +383,11 @@ export async function reportWorkerStopsAcrossRestart(
     if (!dispatch || (dispatch.status !== 'pending' && dispatch.status !== 'dispatched')) {
       continue
     }
-    const state = db.workerDispatches.getWorkerDispatch(dispatchId)?.state
+    const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
+    if (worker?.stage === 'waiting_priority') {
+      continue
+    }
+    const state = worker?.state
     // No receipt outlives a restart: a start still undecided is decided now, as its live report would be.
     if (state === 'starting' || state === 'start_unknown') {
       visit(dispatchId, async () => {

@@ -47,17 +47,26 @@ export type AutomationRunOperations = {
   getWorkspaceDisplayName: (workspaceId: string | null | undefined) => string | null
 }
 
-function normalizeRun(run: ReadonlyAutomationRun): ReadonlyAutomationRun {
-  return { ...run, precheckResult: cm.normalizeAutomationPrecheckResult(run.precheckResult) }
+function normalizeRun(state: PersistedState, run: ReadonlyAutomationRun): ReadonlyAutomationRun {
+  const mode = state.settings?.lowPriorityWork
+  return {
+    ...run,
+    ...(run.priorityWait && mode && mode !== 'run' ? { priorityWait: mode } : {}),
+    precheckResult: cm.normalizeAutomationPrecheckResult(run.precheckResult)
+  }
 }
 
-function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly ReadonlyAutomationRun[] {
-  return runs.map(normalizeRun).sort(compareAutomationRunsNewestFirst)
+function normalizedNewestFirst(
+  state: PersistedState,
+  runs: readonly AutomationRun[]
+): readonly ReadonlyAutomationRun[] {
+  return runs.map((run) => normalizeRun(state, run)).sort(compareAutomationRunsNewestFirst)
 }
 
 export function listAutomationRuns(state: PersistedState, automationId?: string) {
   const runs = state.automationRuns ?? []
   return normalizedNewestFirst(
+    state,
     automationId ? runs.filter((r) => r.automationId === automationId) : runs
   )
 }
@@ -75,7 +84,7 @@ export function listAutomationRunsByAutomation(
     (state.automationRuns ?? []).filter((run) => wanted.has(run.automationId)),
     (run) => run.automationId
   )
-  return new Map([...grouped].map(([id, runs]) => [id, normalizedNewestFirst(runs)]))
+  return new Map([...grouped].map(([id, runs]) => [id, normalizedNewestFirst(state, runs)]))
 }
 
 export function listAutomationRunsPage(
@@ -92,7 +101,7 @@ export function listAutomationRunsPage(
     limit,
     cursor
   )
-  return { ...page, runs: page.runs.map(normalizeRun) }
+  return { ...page, runs: page.runs.map((run) => normalizeRun(state, run)) }
 }
 
 export function createAutomationRun(
@@ -151,6 +160,16 @@ export function createAutomationRun(
     ...(scheduledTimezone ? { scheduledTimezone } : {}),
     ...(rerun ? { rerun } : {}),
     status: 'pending',
+    ...(automation.priority === 'low'
+      ? {
+          lowPriority: true,
+          priorityWait:
+            (trigger !== 'manual' || startedBy) &&
+            operations.state.settings?.lowPriorityWork !== 'run'
+              ? operations.state.settings?.lowPriorityWork
+              : undefined
+        }
+      : {}),
     trigger,
     workspaceId: automation.workspaceId,
     workspaceDisplayName: operations.getWorkspaceDisplayName(automation.workspaceId),
@@ -232,7 +251,13 @@ export function updateAutomationRun(
   if ('ignored' in guarded) {
     return guarded.ignored
   }
-  const { errorCode: _c, errorParams: _p, providerDetail: _d, ...current } = guarded.previous
+  const {
+    errorCode: _c,
+    errorParams: _p,
+    providerDetail: _d,
+    priorityWait: _wait,
+    ...current
+  } = guarded.previous
   const now = Date.now()
   const workspaceId = result.workspaceId ?? current.workspaceId
   const workspaceDisplayName = Object.hasOwn(result, 'workspaceDisplayName')

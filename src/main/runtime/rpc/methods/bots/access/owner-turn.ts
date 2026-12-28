@@ -69,7 +69,7 @@ async function askedInChat(
 }
 
 /** A terminal in Orca names itself, so a worker's or any agent's is told from the owner's shell. */
-async function fromOwnersTerminal(context: RpcContext): Promise<boolean> {
+export async function fromOwnersTerminal(context: RpcContext): Promise<boolean> {
   const { runtime, caller, pairedDeviceId, plugin } = context
   const evidence = context.orchestrationCompatibilityEvidence ?? {}
   if (
@@ -78,7 +78,9 @@ async function fromOwnersTerminal(context: RpcContext): Promise<boolean> {
     plugin !== undefined ||
     botShareScopeOf(context) ||
     // An agent Orca started holds one before Orca sees it run.
-    evidence.launchToken
+    evidence.launchToken ||
+    evidence.agentSessionId ||
+    getActiveRpcAgentSessionId()
   ) {
     return false
   }

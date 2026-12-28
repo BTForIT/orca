@@ -272,6 +272,21 @@ export function createRuntimeAutomationService(input: {
     onAutomationsChanged: (payload) => runtime.parts.events.notifyAutomationsChanged(payload),
     allowRemoteHostScheduling: input.allowRemoteHostScheduling,
     ...botAutomationServiceOptions(runtime),
+    recoverWorkers: async () => {
+      const { recoverPriorityWorkers } =
+        await import('../runtime/rpc/methods/orchestration/worker/start/priority-worker-start')
+      await recoverPriorityWorkers(runtime)
+      if (runtime.bots.enabled() && runtime.bots.list().length > 0) {
+        const { runtimeLookAroundRunner } =
+          await import('../bots/look-around/bot-look-around-runtime')
+        runtimeLookAroundRunner(runtime).restoreQueued()
+      }
+    },
+    waitingForPerson: async (run) => {
+      const { deriveAutomationRunWaiting } = await import('./observation/automation-run-waiting')
+      const wait = await deriveAutomationRunWaiting(run, { terminals: runtime })
+      return wait?.on === 'permission' || wait?.on === 'question'
+    },
     chatDispatcher,
     terminalLauncher: {
       launch: launchTerminal,

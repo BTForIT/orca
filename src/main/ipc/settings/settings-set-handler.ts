@@ -1,3 +1,4 @@
+import { lowPriorityWork } from '../../automations/low-priority-work'
 import type { AgentHookEditResult } from '../../agent-hooks/installation/agent-hook-settings-transition'
 import {
   loadAgentHookEdit,
@@ -210,12 +211,16 @@ export async function handleSettingsSet(
     }
   } else if (
     hooks ||
+    'lowPriorityWork' in sanitizedArgs ||
     'alwaysForceDeleteWorktrees' in sanitizedArgs ||
     'alwaysForceDeletePreservedBranches' in sanitizedArgs
   ) {
     result = await store.updateSettingsAndFlush(sanitizedArgs, updateOptions)
   } else {
     result = store.updateSettings(sanitizedArgs, updateOptions)
+  }
+  if ('lowPriorityWork' in sanitizedArgs) {
+    lowPriorityWork(store).drain()
   }
   const saved = hooks?.finish(result)
   const before = saved?.before ?? initial

@@ -83,6 +83,7 @@ export const AutomationRunTableCells = React.memo(function AutomationRunTableCel
       ) : null}
       <AutomationRunResultCell
         status={run.status}
+        priorityWait={run.priorityWait}
         precheckSkipDetail={
           automationName === undefined
             ? getAutomationPrecheckSkipDetail(run)
@@ -147,9 +148,11 @@ function AutomationRunIdentityCell(
 
 function AutomationRunResultCell({
   status,
+  priorityWait,
   precheckSkipDetail
 }: {
   status: AutomationRunStatus
+  priorityWait?: 'hold' | 'slow'
   precheckSkipDetail: AutomationPrecheckSkipDetail | null
 }): React.JSX.Element {
   const t = useTranslate()
@@ -159,7 +162,7 @@ function AutomationRunResultCell({
   const label = (
     <div className="flex min-w-0 justify-start">
       {/* Shrink so a long translation truncates instead of overflowing into Workspace. */}
-      <AutomationRunStatusLabel status={status} className="shrink" />
+      <AutomationRunStatusLabel status={status} priorityWait={priorityWait} className="shrink" />
     </div>
   )
   if (!detail) {
