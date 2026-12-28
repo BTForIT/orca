@@ -442,6 +442,8 @@ const ORCA_CLI_ARTIFACTS_REFERENCE_MARKDOWN = [
 const ORCA_CLI_AUTOMATIONS_REFERENCE_MARKDOWN = [
   "# Automations",
   "",
+  "Use `--priority low` for work you came up with yourself. Never use low for client work, alarms or work the owner requested.",
+  "",
   "An automation is a scheduled Orca prompt run by a chosen provider against either a repo-created worktree or an existing workspace.",
   "",
   "```text",
@@ -4966,6 +4968,8 @@ const ORCHESTRATION_MARKDOWN = [
   "If asked, quote the settings line or report unknown. Never infer effort from numeric `reasoning_effort`.",
   "",
   "## Recipe",
+  "",
+  "Use `--item` to inherit priority or `--priority low` without an item for work you came up with yourself. Never use low for client work, alarms or work the owner requested.",
   "",
   "`ORCA` stands for the executable you used to run `skills get`; type it in its",
   "place and use it for every command.",

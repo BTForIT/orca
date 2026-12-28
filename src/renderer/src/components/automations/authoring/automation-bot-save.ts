@@ -91,6 +91,7 @@ export async function saveBotAutomation(
     const botEdited = !draftAtOpen?.bot || !isSameBotTarget(trimmedBotTarget(draftAtOpen.bot), bot)
     const updates: AutomationUpdateInput = {
       ...(edited('name') ? { name: draft.name } : {}),
+      ...(edited('priority') ? { priority: draft.priority } : {}),
       ...(edited('prompt') ? { prompt: draft.prompt } : {}),
       // Unchanged, it is left out, so an automation whose bot was deleted can still be renamed.
       ...(botEdited && !isSameBotTarget(current?.bot, bot) ? { bot } : {}),
@@ -135,6 +136,7 @@ export async function saveBotAutomation(
   const input: AutomationCreateInput = {
     name: draft.name,
     prompt: draft.prompt,
+    priority: draft.priority,
     // The host records the agent runs start on; the draft holds the bot's.
     agentId: isBotAgent(draft.agentId)
       ? botAutomationSetup(bot, { agent: draft.agentId }).agent

@@ -21384,6 +21384,13 @@
           "copyFailed": "Copy failed",
           "copyPrompt": "Copy prompt"
         },
+        "priority": {
+          "label": "Priority",
+          "high": "High",
+          "normal": "Normal",
+          "low": "Low",
+          "row": "{{level}} priority"
+        },
         "AutomationDetail": {
           "host": "Host",
           "401f40ae79": "Est. spend",

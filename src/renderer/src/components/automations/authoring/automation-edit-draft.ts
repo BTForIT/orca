@@ -21,6 +21,7 @@ export function buildAutomationEditDraft(automation: Automation): AutomationDraf
   return {
     name: automation.name,
     prompt: automation.prompt,
+    priority: automation.priority ?? 'normal',
     agentId: automation.agentId,
     surface: automation.launchSetup?.surface ?? automation.surface ?? 'terminal',
     extraAgentArgs: setup.extraAgentArgs ?? '',

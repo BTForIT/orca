@@ -158,6 +158,7 @@ export function useAutomationsPageLocalState(store: AutomationsPageStoreState) {
     time: AUTOMATION_DEFAULT_TIME,
     dayOfWeek: '1',
     customSchedule: '',
+    priority: 'normal',
     missedRunGraceMinutes: '720',
     savedSchedule: null,
     scheduleWarning: null

@@ -1,6 +1,7 @@
 // `worker-start --item`: the start names the item as its origin, honored from any agent's own chat on this
 // computer (never a worker or background run), on an open item; the worker is the caller's own. The Dispatch then keeps
 // `bot-item:<uid>`, and the items host links it from orchestration's own record.
+import { itemJobPriority, type JobPriority } from '#shared/job-priority'
 import { isOpenBotItemStatus } from '../../../../../../shared/bots/items/bot-items'
 import { BotItemError } from '../../../../../bots/items/bot-item-error'
 import { assertBotItemLinkRoom } from '../../../../../bots/items/bot-items-input'
@@ -11,6 +12,22 @@ import { itemsWriter } from './items-caller'
 import { resolveItem } from './write-support'
 
 export const BOT_ITEM_ORIGIN_PREFIX = 'bot-item:'
+
+export async function workerJobPriority(
+  runtime: RpcContext['runtime'],
+  params: { origin?: string; priority?: JobPriority }
+): Promise<JobPriority> {
+  if (!params.origin?.startsWith(BOT_ITEM_ORIGIN_PREFIX)) {
+    return params.priority ?? 'normal'
+  }
+  try {
+    const uid = params.origin.slice(BOT_ITEM_ORIGIN_PREFIX.length)
+    return itemJobPriority(await runtime.botItems.store().get(uid))
+  } catch {
+    // A valid link can outlive the item or its store.
+    return 'normal'
+  }
+}
 
 /** What worker-start's receipt names, so a wrong `--item` number is seen at once. */
 export type LinkedBotItem = { number: number; title: string; chatTitle: string | null }

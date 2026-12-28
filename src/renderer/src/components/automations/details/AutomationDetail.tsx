@@ -1,3 +1,4 @@
+import { jobPriorityLabel } from '../job-priority-label'
 import type { AutomationPageBack } from '../AutomationsPageFrame'
 import { AutomationWontFireNote } from './AutomationWontFireNote'
 import React from 'react'
@@ -196,6 +197,11 @@ export function AutomationDetail({
       key: 'schedule',
       label: t('auto.components.automations.AutomationDetail.repeats', 'Repeats'),
       value: whenLabel
+    },
+    {
+      key: 'priority',
+      label: t('auto.components.automations.priority.label', 'Priority'),
+      value: jobPriorityLabel(t, automation.priority)
     },
     {
       key: 'grace',

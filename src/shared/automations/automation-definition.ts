@@ -1,3 +1,4 @@
+import type { JobPriority } from '../job-priority'
 import type { TuiAgent } from '../agent-launch/catalog/tui-agent'
 import type { SetupDecision } from '../worktree/create-types'
 import type { TaskSourceContext, WorkspaceRunContext } from '../work-items/task-source-context'
@@ -48,6 +49,7 @@ export type Automation = {
   creationKey?: string
   name: string
   prompt: string
+  priority?: JobPriority
   precheck: AutomationPrecheck | null
   agentId: TuiAgent
   surface?: 'chat' | 'terminal'
@@ -109,6 +111,7 @@ export type AutomationCreateInput = {
   creationKey?: string
   name: string
   prompt: string
+  priority?: JobPriority
   precheck?: AutomationPrecheck | null
   agentId: TuiAgent
   launchSetupPatch?: AutomationLaunchSetupPatch
@@ -141,6 +144,7 @@ export type AutomationUpdateInput = { launchSetupPatch?: AutomationLaunchSetupPa
   Pick<
     Automation,
     | 'name'
+    | 'priority'
     | 'prompt'
     | 'precheck'
     | 'agentId'

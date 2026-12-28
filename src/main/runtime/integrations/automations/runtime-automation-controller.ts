@@ -181,6 +181,7 @@ export class RuntimeAutomationController {
           rrule: input.rrule,
           dtstart: input.dtstart,
           enabled: input.enabled,
+          priority: input.priority,
           missedRunGraceMinutes: input.missedRunGraceMinutes,
           createdBy: input.createdBy
         },

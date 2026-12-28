@@ -83,6 +83,7 @@ export function createLocalWorkerStartDispatch(
       ]
     : []
   const startOptions = {
+    priority: params.priority,
     itemWaitEvent,
     worktree: requestedWorktree,
     mode,

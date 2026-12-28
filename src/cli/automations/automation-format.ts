@@ -38,9 +38,10 @@ export type AutomationShowPayload = RuleWarnings & {
 
 /** An event-only automation stores a placeholder schedule so older Orcas never run it; JSON shows none. */
 export function automationJson(automation: Automation) {
+  const row = { ...automation, priority: automation.priority ?? 'normal' }
   return hasAutomationSchedule(automation)
-    ? automation
-    : { ...automation, rrule: null, dtstart: null, nextRunAt: null }
+    ? row
+    : { ...row, rrule: null, dtstart: null, nextRunAt: null }
 }
 
 /** printResult for automation payloads, whose JSON shows an event-only automation with no schedule. */
@@ -150,7 +151,7 @@ export function formatAutomationList(result: AutomationListPayload): string {
       const host = item ? `\nhost: ${formatListItemSelector(item)}` : ''
       const wontFire = ruleWarnings(result, automation).join('\n')
       const inChat = formatRunsInChat(automation)
-      return `${automation.id}  ${columnField(automation.name)}  ${automation.agentId}  ${status}\n${formatWhen(automation)}${inChat ? `\n${inChat}` : ''}${wontFire ? `\n${wontFire}` : ''}${host}`
+      return `${automation.id}  ${columnField(automation.name)}  ${automation.agentId}  ${status}  priority: ${automation.priority ?? 'normal'}\n${formatWhen(automation)}${inChat ? `\n${inChat}` : ''}${wontFire ? `\n${wontFire}` : ''}${host}`
     })
     .join('\n\n')
 }
@@ -174,6 +175,7 @@ export function formatAutomationShow(result: AutomationShowPayload): string {
     `provider: ${automation.agentId}`,
     ...(automation.bot ? [formatBotAgent(automation.bot)] : []),
     ...(automation.extraAgentArgs ? [`extraAgentArgs: ${automation.extraAgentArgs}`] : []),
+    `priority: ${automation.priority ?? 'normal'}`,
     `enabled: ${automation.enabled}`,
     ...ruleWarnings(result, automation),
     ...(automation.bot

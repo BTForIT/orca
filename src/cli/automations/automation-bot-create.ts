@@ -1,3 +1,4 @@
+import { jobPriorityFlag } from '../arguments/job-priority'
 import {
   EVENT_ONLY_SCHEDULE,
   hostAnswersThreads,
@@ -298,6 +299,7 @@ export async function createBotAutomation(
     workspaceMode: 'existing',
     ...getTimezoneFlags(flags),
     enabled: getEnabledFlag(flags),
+    priority: jobPriorityFlag(flags),
     missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
     ...schedule,
     ...(on?.length ? { on } : {}),

@@ -1,3 +1,4 @@
+import { workerJobPriority } from '../../../bots/items/worker-origin'
 import { createLocalWorkerStartDispatch } from './local-worker-start-dispatch'
 import { resolveLocalWorkerStartLaunch } from './launch/worker-opencode-model-preflight'
 import { resolveDispatchCallerWorktreeId } from '../../orchestration-caller-workspace'
@@ -118,8 +119,9 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
         receipt: reusedWorkerLaunchReceipt(runtime, preflight.launch.receipt, terminal)
       }
     : preflight.launch
+  const priority = await workerJobPriority(runtime, params)
   const { run, started, retained, effects } = createLocalWorkerStartDispatch(args, {
-    params,
+    params: { ...params, priority },
     requestedWorktree,
     createsWorktree,
     mode,

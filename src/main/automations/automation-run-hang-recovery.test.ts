@@ -1,3 +1,7 @@
+import {
+  AutomationCreate,
+  AutomationUpdateFields
+} from '#shared/rpc-contract/automations/automation-params'
 import { BOT_WORK_CHOICE_DEFAULTS } from '#shared/bots/settings/bot-work-choices'
 import { closeTestStores, createStore, testState } from '../persistence/persistence-test-harness'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -168,6 +172,17 @@ describe('a run that never launches', () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     rmSync(testState.dir, { recursive: true, force: true })
+  })
+
+  it('keeps a low priority across a legacy edit and accepts an explicit promotion', async () => {
+    const { store, automation } = await storeWithAutomation()
+    const { name, prompt, agentId, rrule, dtstart } = automation
+    const parsed = AutomationCreate.parse({ name, prompt, agentId, rrule, dtstart, priority: 'low' })
+    const saved = store.createAutomation({ ...automation, priority: parsed.priority })
+    const edit = AutomationUpdateFields.parse({ name: 'New title' })
+    expect(store.updateAutomation(saved.id, edit).priority).toBe('low')
+    const promotion = AutomationUpdateFields.parse({ priority: 'high' })
+    expect(store.updateAutomation(saved.id, promotion).priority).toBe('high')
   })
 
   it('withdraws a timed-out run whose chat opens late, so it never sends or posts', async () => {

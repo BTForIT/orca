@@ -144,6 +144,7 @@ export function createAutomation(
     dtstart: input.dtstart,
     enabled: input.enabled ?? true,
     nextRunAt: firstAutomationRunAt(input, operations.storageAuthority, now),
+    priority: input.priority ?? 'normal',
     missedRunPolicy: 'run_once_within_grace',
     missedRunGraceMinutes: input.missedRunGraceMinutes ?? 720,
     createdAt: now,

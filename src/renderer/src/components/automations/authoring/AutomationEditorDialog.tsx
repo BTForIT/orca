@@ -1,3 +1,4 @@
+import type { JobPriority } from '#shared/job-priority'
 import { useSubmitAttempt } from '@/components/ui/field-error'
 import type { AutomationAuthorityRef } from '../../../../../shared/automations/ownership/automation-owner-ref'
 import React from 'react'
@@ -79,6 +80,7 @@ export type AutomationDraft = {
   customSchedule: string
   // Validate new input strictly; do not re-judge a saved cadence that still runs.
   savedSchedule: string | null
+  priority?: JobPriority
   missedRunGraceMinutes: string
   scheduleWarning: string | null
   /** The bot automation being edited, as saved: its chat changes it, so a handoff names this, not unsaved input. */

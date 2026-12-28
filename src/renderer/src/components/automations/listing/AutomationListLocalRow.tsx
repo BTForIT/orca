@@ -1,3 +1,4 @@
+import { jobPriorityLabel } from '../job-priority-label'
 import { automationCadenceLabel, automationNextRunDisplay } from '../details/automation-when-label'
 import { useBots } from '@/lib/bot-catalog'
 import { automationWebhookUrlCopy } from '@/components/bots/webhooks/automation-webhook-url'
@@ -158,7 +159,10 @@ export const AutomationListLocalRow = React.memo(function AutomationListLocalRow
     ? automationTargetLabel(automation, automationRepo, bots)
     : (automationProjectName(automation, automationRepo, repoMap, !!needsMigration?.(row)) ??
       t('auto.components.automations.AutomationsPage.13118faadf', 'Unknown project'))
-  const scheduleLabel = automationCadenceLabel(automation, t, intlLocale)
+  const priority = t('auto.components.automations.priority.row', '{{level}} priority', {
+    level: jobPriorityLabel(t, automation.priority)
+  })
+  const scheduleLabel = `${priority} · ${automationCadenceLabel(automation, t, intlLocale)}`
   const nextRun = automationNextRunDisplay(automation, relativeNow, t, intlLocale)
   const nextRunTitle = nextRun.scheduledAt
     ? formatAutomationDateTime(nextRun.scheduledAt, t, intlLocale)
