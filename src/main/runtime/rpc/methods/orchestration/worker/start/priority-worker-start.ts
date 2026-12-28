@@ -1,12 +1,13 @@
+import { holdsLowPrioritySlot } from '../../../../../../automations/job-admission'
 import { priorityWaitReason } from '#shared/job-priority'
 import { lowPriorityWork } from '../../../../../../automations/low-priority-work'
 import type { OrcaRuntimeService } from '../../../../../orca-runtime'
 import type { OrchestrationDb } from '../../../../../orchestration/db/orchestration-db'
-import { orchestrationReader } from '../../../../../orchestration/db/reader-worker/orchestration-reader-client'
 import {
-  waitingForPriority,
-  WORKER_AGENT_STARTING_STAGE
-} from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
+  activeLowWorkers,
+  type PriorityWorkerSnapshot
+} from '../../../../../orchestration/db/worker-dispatch/priority-worker-snapshot'
+import { recoverablePlacement } from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
 import { workerJobPriority } from '../../../bots/items/worker-origin'
 import type { WorkerDispatchRow } from '../../../../../orchestration/db/orchestration-records'
 import type { placeWorkerAgent } from './placement/worker-start-agent-placement'
@@ -23,23 +24,12 @@ export type QueuedLaunch = Pick<
   | 'launch'
 > & { since: number; retryLaunchWarning?: string }
 
-async function activeLowWorkers(db: OrchestrationDb) {
-  const page = await orchestrationReader().read(db, 'workerTerminalListPage', {
-    mode: 'low_priority',
-    activeSince: new Date(Date.now() - 30 * 60_000).toISOString()
-  })
-  if (page.kind === 'error') {
-    throw new Error(page.message)
-  }
-  return new Map((page.kind === 'ok' ? page.rows : []).map((row) => [row.dispatchId, row]))
-}
-
 const snapshots = new WeakMap<object, Map<OrchestrationDb, ReturnType<typeof activeLowWorkers>>>()
 function snapshot(db: OrchestrationDb, pass: object) {
   const passRows =
     snapshots.get(pass) ?? new Map<OrchestrationDb, ReturnType<typeof activeLowWorkers>>()
   snapshots.set(pass, passRows)
-  const rows = passRows.get(db) ?? activeLowWorkers(db)
+  const rows = passRows.get(db) ?? activeLowWorkers(db, 'observe')
   passRows.set(db, rows)
   return rows
 }
@@ -55,7 +45,8 @@ export function startPriorityWorker(
   db: OrchestrationDb,
   identity: WorkerIdentity,
   plan: QueuedLaunch,
-  launch: (worker: WorkerDispatchRow) => Promise<unknown>
+  launch: (worker: WorkerDispatchRow) => Promise<unknown>,
+  claimedBeforeRestart = false
 ): Promise<unknown> {
   const id = identity.dispatchId
   const queue = lowPriorityWork(runtime.requireStore())
@@ -71,16 +62,26 @@ export function startPriorityWorker(
     next: 'Waiting. Do not start a second worker. Orca will start this dispatch and wake you when it reports.'
   })
   const start = async () => {
-    const priority = await workerJobPriority(runtime, plan.params)
+    const priority = claimedBeforeRestart
+      ? plan.params.priority
+      : await workerJobPriority(runtime, plan.params)
     const current = db.workerDispatches.getWorkerDispatch(id)
-    if (!current || !waitingForPriority(current)) {
+    if (
+      !current ||
+      !recoverablePlacement(current) ||
+      (claimedBeforeRestart && db.workerTerminals.getWorkerTerminalResourceByOwner(id))
+    ) {
       queue.finish(id)
       return
     }
-    if (priority === 'low' && queue.recheck(id)) {
+    if (current.stage !== 'waiting_priority' && current.runtime_epoch === runtime.getRuntimeId()) {
+      return
+    }
+    if (priority === 'low' && queue.recheck(id, { priority, claimed: claimedBeforeRestart })) {
       return receipt()
     }
-    // The plan stays durable until the executing runtime is ready for placement.
+    // Retain the plan through workspace creation, until custody or possible brief delivery.
+    plan.params.priority = priority === 'normal' ? undefined : priority
     const claimed = db.lifecycle.transitionLifecycle({
       entity: 'worker',
       id,
@@ -90,6 +91,11 @@ export function startPriorityWorker(
       projection: {
         runtime_epoch: runtime.getRuntimeId(),
         stage: 'priority_admitted',
+        start_options: JSON.stringify({
+          ...JSON.parse(current.start_options),
+          priority: plan.params.priority,
+          queuedLaunch: plan
+        }),
         updated_at: new Date().toISOString()
       }
     })
@@ -100,57 +106,83 @@ export function startPriorityWorker(
     if (priority !== 'low') {
       queue.finish(id)
     }
-    plan.params.priority = priority
-    return launch(current)
+    return launch({ ...current, stage: 'priority_admitted' })
   }
-  queue.enqueue({
-    id,
-    since: plan.since,
-    active: observeWorker(db, id),
-    waiting: async (pass) => {
-      if (!(await snapshot(db, pass)).get(id)?.priorityOptions) {
-        return 'remove'
-      }
-      if (!plan.params.origin) {
-        return 'keep'
-      }
-      return (await workerJobPriority(runtime, plan.params)) === 'low' ? 'keep' : 'promote'
-    },
-    start() {
-      result = start()
-      void result.then(
-        () => {
-          const worker = db.workerDispatches.getWorkerDispatch(id)
-          if (
-            !worker ||
-            (worker.state !== 'starting' &&
-              worker.state !== 'ready' &&
-              !(worker.state === 'start_unknown' && worker.stage === WORKER_AGENT_STARTING_STAGE))
-          ) {
+  queue.enqueue(
+    {
+      id,
+      since: plan.since,
+      active: observeWorker(db, id),
+      waiting: async (pass) => {
+        if (!(await snapshot(db, pass)).get(id)?.priorityOptions) {
+          return 'remove'
+        }
+        if (!plan.params.origin) {
+          return 'keep'
+        }
+        return (await workerJobPriority(runtime, plan.params)) === 'low' ? 'keep' : 'promote'
+      },
+      start() {
+        result = start()
+        void result.then(
+          () => {
+            const worker = db.workerDispatches.getWorkerDispatch(id)
+            if (
+              !worker ||
+              (worker.stage !== 'waiting_priority' &&
+                !holdsLowPrioritySlot({
+                  kind: 'worker',
+                  state: worker.state,
+                  stage: worker.stage,
+                  lowPriority: plan.params.priority === 'low'
+                }))
+            ) {
+              queue.finish(id)
+            }
+          },
+          (error) => {
+            const worker = db.workerDispatches.getWorkerDispatch(id)
+            if (worker?.state === 'starting') {
+              db.workerDispatches.failWorkerStart(id, worker.stage, String(error))
+              runtime.notifyMessageArrived(plan.params.from, 'status')
+            }
             queue.finish(id)
           }
-        },
-        (error) => {
-          const worker = db.workerDispatches.getWorkerDispatch(id)
-          if (worker?.state === 'starting') {
-            db.workerDispatches.failWorkerStart(id, worker.stage, String(error))
-            runtime.notifyMessageArrived(plan.params.from, 'status')
-          }
-          queue.finish(id)
-        }
-      )
-    }
-  })
+        )
+      }
+    },
+    { priority: plan.params.priority, claimed: claimedBeforeRestart }
+  )
   return result ?? Promise.resolve(receipt())
 }
 
-export async function recoverPriorityWorkers(runtime: OrcaRuntimeService): Promise<void> {
+function createdWorkspace(json: string): string | undefined {
+  const resources: unknown = JSON.parse(json)
+  if (!Array.isArray(resources)) {
+    return undefined
+  }
+  for (const resource of resources) {
+    if (
+      resource?.kind === 'worktree' &&
+      typeof resource.id === 'string' &&
+      (resource.action === 'created_child' || resource.action === 'created_top_level')
+    ) {
+      return resource.id
+    }
+  }
+  return undefined
+}
+
+export async function recoverPriorityWorkers(
+  runtime: OrcaRuntimeService,
+  snapshot?: PriorityWorkerSnapshot
+): Promise<void> {
   const db = runtime.getExistingOrchestrationDb()
   if (!db) {
     return
   }
   const queue = lowPriorityWork(runtime.requireStore())
-  const rows = await activeLowWorkers(db)
+  const rows = snapshot ?? (await activeLowWorkers(db, 'restore'))
   const { launchAcceptedWorker } = await import('./local-worker-start')
   for (const [id, row] of [...rows].toReversed()) {
     if (queue.has(id)) {
@@ -165,20 +197,36 @@ export async function recoverPriorityWorkers(runtime: OrcaRuntimeService): Promi
       continue
     }
     const identity = { dispatchId: id, taskId: row.taskId, runId: row.runId }
-    void startPriorityWorker(runtime, db, identity, plan, async (worker) => {
-      const dispatch = db.dispatches.getDispatchContextById(id)
-      const task = db.tasks.getTask(row.taskId)
-      const run = db.runs.getRun(row.runId)
-      if (!dispatch || !task || !run || dispatch.status !== 'pending') {
-        throw new Error('Worker dispatch is no longer pending.')
-      }
-      const accepted = {
-        started: { dispatch, task, worker },
-        run,
-        retained: undefined,
-        effects: []
-      }
-      return launchAcceptedWorker(runtime, db, accepted, plan, () => {})
-    }).catch(() => {})
+    void startPriorityWorker(
+      runtime,
+      db,
+      identity,
+      plan,
+      async (worker) => {
+        const dispatch = db.dispatches.getDispatchContextById(id)
+        const task = db.tasks.getTask(row.taskId)
+        const run = db.runs.getRun(row.runId)
+        if (!dispatch || !task || !run || dispatch.status !== 'pending') {
+          throw new Error('Worker dispatch is no longer pending.')
+        }
+        if (plan.creationTarget) {
+          const worktreeId = worker.worktree_id ?? createdWorkspace(worker.residual_resources)
+          if (worktreeId) {
+            plan.resolvedWorktree = await runtime.parts.catalog.showManagedTerminalWorkspace(
+              `id:${worktreeId}`
+            )
+            plan.creationTarget = undefined
+          }
+        }
+        const accepted = {
+          started: { dispatch, task, worker },
+          run,
+          retained: undefined,
+          effects: []
+        }
+        return launchAcceptedWorker(runtime, db, accepted, plan, () => {})
+      },
+      row.workerStage !== 'waiting_priority'
+    ).catch(() => {})
   }
 }

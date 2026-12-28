@@ -1,3 +1,4 @@
+import { JOB_PRIORITY_RUNTIME_CAPABILITY } from '#shared/automations/automation-runtime-capabilities'
 import { coordinatorKeepOpenByDefault } from '../../../rpc/methods/orchestration/worker/start/worker-keep-open-default'
 import { botOfSession } from '../../../../bots/chats/bot-session-tabs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -123,6 +124,17 @@ export async function startRemoteOwnedWorker(
   const { params, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     await prepareWorkerStart(startParams, ctx)
   const server = await runtime.resolveOrchestrationWorkerServer(params.on!)
+  if (
+    params.priority &&
+    params.priority !== 'normal' &&
+    !(await serverSupports(runtime, server, JOB_PRIORITY_RUNTIME_CAPABILITY))
+  ) {
+    throw new OrchestrationError(
+      'capability_unsupported',
+      `Update Orca on ${server.name} to use worker priority. No worker was started.`,
+      { effectsApplied: false }
+    )
+  }
   const launch = await prepareRemoteOwnedRetryLaunch(params, server.name, () =>
     serverSupports(runtime, server, ORCHESTRATION_WORKER_LAUNCH_PREFERENCES_RUNTIME_CAPABILITY)
   )
@@ -183,6 +195,7 @@ export async function startRemoteOwnedWorker(
   )
   const baseParams = {
     ...options,
+    ...(params.priority === 'low' && keepOpenByDefault ? { keepOpen: true } : {}),
     // A retry names the server's existing Task, whose ordinary retry checks refuse a spec.
     ...(params.retryOf && !attemptHere
       ? { retryOf: params.retryOf, task: task.id }

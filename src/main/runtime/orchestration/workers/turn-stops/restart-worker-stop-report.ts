@@ -9,8 +9,11 @@ import type { AgentSessionJournal } from '../../../../native-chat/agent-session-
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { crashCutResumeMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-crash-cut-marker'
 import { restartCutOfMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-witnesses'
-import { waitingForPriority } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
-import { workerStartOptions } from '../launch/worker-launch-observation'
+import { recoverablePlacement } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
+import {
+  activeLowWorkers,
+  type PriorityWorkerSnapshot
+} from '../../db/worker-dispatch/priority-worker-snapshot'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { StructuredAgentSessionRestartCut } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-resume-contract'
 import { PrioritySemaphore } from '../../../../../shared/concurrency/priority-semaphore'
@@ -43,7 +46,7 @@ export type RestartWorkerStopReportDeps = {
   reportRestingPane: (paneKey: string) => Promise<void>
   /** A start whose turn was never seen begin, or that the restart cut, reported once. */
   reportUnconfirmedStart: (dispatchId: string) => Promise<void>
-  recoverPriorityWorkers?: () => Promise<void>
+  recoverPriorityWorkers?: (rows: PriorityWorkerSnapshot) => Promise<void>
   /** Re-arms the notice of a recorded background wait from its turn end; others are left alone.
    *  Returns the report of a wait whose agent may be gone, for the Dispatch's own visit. */
   armBackgroundWait?: (dispatchId: string) => (() => Promise<void>) | undefined
@@ -63,11 +66,18 @@ const CUT_BY: Record<StructuredAgentSessionRestartCut['cause'], string> = {
   update: 'Orca restarted to update during its turn'
 }
 
-export function openDispatchIds(db: OrchestrationDb): string[] {
-  return db.db
-    .prepare("SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')")
-    .all()
-    .flatMap((row) => (typeof row.id === 'string' ? [row.id] : []))
+export function openDispatchIds(db: OrchestrationDb, scan?: { hasPriority: boolean }): string[] {
+  // Detect demand in the existing scan. Ordinary starts need no asynchronous recovery.
+  const query = scan
+    ? `SELECT d.id, instr(w.start_options, '"queuedLaunch"') OR instr(w.start_options, '"priority"') AS priority
+         FROM dispatch_contexts d LEFT JOIN worker_dispatches w ON w.dispatch_id = d.id
+        WHERE d.status IN ('pending', 'dispatched')`
+    : "SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')"
+  const rows = db.db.prepare(query).all()
+  if (scan) {
+    scan.hasPriority = rows.some((row) => row.priority)
+  }
+  return rows.flatMap((row) => (typeof row.id === 'string' ? [row.id] : []))
 }
 
 /** A chat worker Orca did not continue: reported as the restart left it, never as an idle finish. */
@@ -299,12 +309,21 @@ function missedCloseFence(
     : undefined
 }
 
-function needsPriorityRecovery(worker: WorkerDispatchRow | undefined): boolean {
-  return (
-    waitingForPriority(worker) ||
-    (worker?.start_options?.includes('"priority"') === true &&
-      workerStartOptions(worker.start_options).priority === 'low')
-  )
+async function restorePriorityStarts(
+  db: OrchestrationDb,
+  recover: NonNullable<RestartWorkerStopReportDeps['recoverPriorityWorkers']>
+): Promise<Set<string>> {
+  const skipped = new Set<string>()
+  const rows = await activeLowWorkers(db, 'restore')
+  for (const [id, row] of rows) {
+    if (row.priorityOptions) {
+      skipped.add(id)
+    }
+  }
+  if (rows.size) {
+    await recover(rows)
+  }
+  return skipped
 }
 
 export async function reportWorkerStopsAcrossRestart(
@@ -330,8 +349,15 @@ export async function reportWorkerStopsAcrossRestart(
   const extraChatChecks = new PrioritySemaphore(4)
   // Armed first, each on its own, so no later read failing here strands a held worker's reminder.
   let initialDispatchIds: string[]
+  let unplaced: Set<string>
   try {
-    initialDispatchIds = openDispatchIds(db)
+    const scan = { hasPriority: false }
+    const ids = openDispatchIds(db, deps.recoverPriorityWorkers ? scan : undefined)
+    unplaced =
+      scan.hasPriority && deps.recoverPriorityWorkers
+        ? await restorePriorityStarts(db, deps.recoverPriorityWorkers)
+        : new Set()
+    initialDispatchIds = ids.filter((id) => !unplaced.has(id))
     initialDispatchIds.forEach((dispatchId) => deps.armUsageLimitStall?.(dispatchId))
   } catch (error) {
     deps.armUsageLimitStallsLater?.()
@@ -388,19 +414,17 @@ export async function reportWorkerStopsAcrossRestart(
   }
   // A chat whose cut still waits on a person's decision stays silent until that person acts.
   const awaitingDecision = offered && new Set([...offered.keys()].map(root))
-  let recoverPriority = deps.recoverPriorityWorkers
   for (const dispatchId of openDispatchIds(db)) {
+    if (unplaced.has(dispatchId)) {
+      continue
+    }
     // Re-read: an earlier report, a worker's own report or the terminal sweep may have closed it.
     const dispatch = db.dispatches.getDispatchContextById(dispatchId)
     if (!dispatch || (dispatch.status !== 'pending' && dispatch.status !== 'dispatched')) {
       continue
     }
     const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
-    if (recoverPriority && needsPriorityRecovery(worker)) {
-      await recoverPriority()
-      recoverPriority = undefined
-    }
-    if (waitingForPriority(worker)) {
+    if (recoverablePlacement(worker)) {
       continue
     }
     const state = worker?.state

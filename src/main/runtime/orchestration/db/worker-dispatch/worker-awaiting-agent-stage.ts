@@ -18,6 +18,21 @@ export function waitingForPriority(worker?: { state: string; stage: string }): b
   )
 }
 
+export function recoverablePlacement(
+  worker?: Pick<WorkerDispatchRow, 'state' | 'stage' | 'agent_terminal_handle' | 'start_options'>
+): boolean {
+  return (
+    worker?.state === 'starting' &&
+    !worker.agent_terminal_handle &&
+    (waitingForPriority(worker) ||
+      worker.stage === 'priority_placing' ||
+      ((worker.stage === 'worktree_creating' ||
+        worker.stage === 'worktree_created' ||
+        worker.stage === 'terminal_creating') &&
+        worker.start_options.includes('"queuedLaunch"')))
+  )
+}
+
 /** A worker a stop can begin on: running, of unknown start, or still waiting on its agent. */
 export function isWorkerStoppable(worker: { state: string; stage: string }): boolean {
   return (

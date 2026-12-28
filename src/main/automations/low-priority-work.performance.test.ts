@@ -1,3 +1,5 @@
+import * as workerPresence from '../runtime/orchestration/db/worker-presence/worker-presence-store'
+import { reportWorkerStopsAcrossRestart } from '../runtime/orchestration/workers/turn-stops/restart-worker-stop-report'
 // Held workers previously performed a writer-side SQLite read per dispatch on every tick.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,14 +46,24 @@ it('restores and observes waiting workers without per-dispatch writer reads', as
           queue.forget(receipt.dispatchId)
         }
         await store.flushPendingOrThrowAsync({ drainToStableGeneration: true })
+        io.spy('sql', workerPresence, 'readWorkerPresence')
         io.spy('sql', db.workerDispatches, 'getWorkerDispatch')
         io.spy('sql', db.dispatches, 'getDispatchContextById')
         io.spy('sql', db.tasks, 'getTask')
         io.spy('sql', db.runs, 'getRun')
         return { queue, runtime, db }
       },
-      async ({ queue, runtime }, size) => {
-        await recoverPriorityWorkers(runtime)
+      async ({ queue, runtime, db }, size) => {
+        await reportWorkerStopsAcrossRestart({
+          db,
+          chats: null,
+          reportDeps: { getDb: () => db, isWaitingForMail: () => false, notify: () => {} },
+          reportRestingPane: async () => {},
+          reportUnconfirmedStart: async () => {
+            throw new Error('Unplaced workers cannot have sent a brief')
+          },
+          recoverPriorityWorkers: (rows) => recoverPriorityWorkers(runtime, rows)
+        })
         await queue.tick()
         expect(queue.waiting).toBe(size)
       },

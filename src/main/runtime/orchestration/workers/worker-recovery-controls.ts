@@ -214,11 +214,11 @@ function createStopReports(
     getDb: () => orchestration.getExistingOrchestrationDb(),
     getRestartResume: () => restartResume,
     getTurnStops: () => workers.terminalWorkerTurnStops,
-    recoverPriorityWorkers: async () => {
+    recoverPriorityWorkers: async (rows) => {
       if ((host.store?.getSettings().lowPriorityWork ?? 'run') === 'run') {
         const { recoverPriorityWorkers } =
           await import('../../rpc/methods/orchestration/worker/start/priority-worker-start')
-        await recoverPriorityWorkers(host.service)
+        await recoverPriorityWorkers(host.service, rows)
       }
     },
     reportUnconfirmedStart: (dispatchId) => workers.reportUnconfirmedWorkerStart(dispatchId),

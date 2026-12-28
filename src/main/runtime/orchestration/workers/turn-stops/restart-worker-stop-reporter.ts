@@ -1,3 +1,4 @@
+import type { PriorityWorkerSnapshot } from '../../db/worker-dispatch/priority-worker-snapshot'
 import { listWorkerRestartOffers } from '../../db/worker-dispatch/worker-restart-resume'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type {
@@ -31,7 +32,7 @@ export type RestartWorkerStopReporterHost = {
   getRestartResume(): Pick<TerminalWorkerRestartResume, 'settleStartup' | 'isResumingThisStart'>
   getTurnStops(): Pick<TerminalWorkerTurnStops, 'reportRestingPane' | 'backgroundWaits'>
   reportUnconfirmedStart(dispatchId: string): Promise<void>
-  recoverPriorityWorkers?: () => Promise<void>
+  recoverPriorityWorkers?: (rows: PriorityWorkerSnapshot) => Promise<void>
   notifyOffersChanged(): void
 }
 

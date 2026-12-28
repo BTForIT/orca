@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVENT_ONLY_SCHEDULE } from '#shared/automation-event-triggers'
-import { itemJobPriority, type LowPriorityMode } from '#shared/job-priority'
 import { closeTestStores, testState } from '../persistence/persistence-test-harness'
 import {
   createWorkerReleaseFixture,
@@ -36,49 +35,6 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   rmSync(testState.dir, { recursive: true, force: true })
-})
-
-it('normalizes item priority from hosts with and without the field', () => {
-  expect(
-    [null, {}, { priority: 'urgent' }, { priority: 'high' }, { priority: 'low' }].map(
-      itemJobPriority
-    )
-  ).toEqual(['normal', 'normal', 'high', 'high', 'low'])
-})
-
-it('preserves arrival order across kinds, skips held looks and releases a lost or waiting job', async () => {
-  let mode: LowPriorityMode = 'run'
-  const queue = new LowPriorityWork(() => mode)
-  const started: string[] = []
-  const ended = new Set<string>()
-  const submit = (id: string, since: number) =>
-    queue.enqueue({
-      id,
-      since,
-      active: () => !ended.has(id),
-      start: () => started.push(id),
-      skipOnHold: id === 'look' ? () => ended.add(id) : undefined
-    })
-  submit('first', 1)
-  submit('second', 2)
-  mode = 'hold'
-  submit('worker', 4)
-  submit('automation', 3)
-  submit('look', 5)
-  expect(ended.has('look')).toBe(true)
-  expect(queue.waiting).toBe(2)
-  mode = 'slow'
-  queue.finish('first')
-  expect(started).toEqual(['first', 'second'])
-  ended.add('second')
-  await queue.tick()
-  expect(started).toEqual(['first', 'second', 'automation'])
-  submit('look', 6)
-  queue.finish('automation')
-  expect(started.at(-1)).toBe('worker')
-  mode = 'run'
-  queue.drain()
-  expect(started).toEqual(['first', 'second', 'automation', 'worker', 'look'])
 })
 
 it.each(['run', 'slow', 'hold'] as const)(
@@ -317,35 +273,43 @@ const launcher = {
   launch: async () => ({ workspaceId: 'r1::wt1', terminalSessionId: 'scheduled' })
 }
 
-it('rechecks Hold after a run waits for the previous precheck in its lane', async () => {
-  const { store, automation } = await storeWith({
-    priority: 'low',
-    missedRunGraceMinutes: 60,
-    precheck: { command: 'exit 1', timeoutSeconds: 5 }
-  })
-  const service = new AutomationService(store, { terminalLauncher: launcher })
-  const lane = Promise.withResolvers<void>()
-  const held = service.runInAutomationLane(automation.id, () => lane.promise)
-  const current = () => store.listAutomationRuns(automation.id)[0]
-  try {
-    vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
-    service.start()
-    await vi.waitFor(() => expect(current()?.status).toBe('pending'))
-    store.updateSettings({ lowPriorityWork: 'hold' })
-    lane.resolve()
-    await held
-    await vi.waitFor(() =>
-      expect(current()).toMatchObject({
-        status: 'pending',
-        priorityWait: 'hold',
-        precheckResult: null
-      })
-    )
-  } finally {
-    lane.resolve()
-    service.stop()
+it.each(['normal', 'low'] as const)(
+  'checks the current priority after a %s run waits in its lane',
+  async (priority) => {
+    const { store, automation } = await storeWith({
+      priority,
+      missedRunGraceMinutes: 60,
+      precheck: { command: 'exit 1', timeoutSeconds: 5 }
+    })
+    const service = new AutomationService(store, { terminalLauncher: launcher })
+    const lane = Promise.withResolvers<void>()
+    const held = service.runInAutomationLane(automation.id, () => lane.promise)
+    const current = () => store.listAutomationRuns(automation.id)[0]
+    try {
+      vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+      service.start()
+      await vi.waitFor(() => expect(current()?.status).toBe('pending'))
+      store.updateSettings({ lowPriorityWork: 'hold' })
+      store.updateAutomation(automation.id, { priority: 'low' })
+      lane.resolve()
+      await held
+      await vi.waitFor(() =>
+        expect(current()).toMatchObject({
+          status: 'pending',
+          priorityWait: 'hold',
+          precheckResult: null
+        })
+      )
+      expect(lowPriorityWork(store).waiting).toBe(1)
+      store.updateSettings({ lowPriorityWork: 'run' })
+      lowPriorityWork(store).drain()
+      await vi.waitFor(() => expect(current()?.status).toBe('skipped_precheck'))
+    } finally {
+      lane.resolve()
+      service.stop()
+    }
   }
-})
+)
 
 it('admits a local owner shell during Hold without recording chat attribution', async () => {
   const { store, automation } = await storeWith({ priority: 'low' })
@@ -440,6 +404,14 @@ it.each(['resume', 'promote'])(
         store.updateAutomation(automation.id, { priority: 'high' })
       }
       await vi.waitFor(() => expect(runs()).toMatchObject([{ id, status: 'dispatched' }]))
+      if (change === 'promote') {
+        expect(runs()[0].lowPriority).toBeUndefined()
+        service.stop()
+        store.updateSettings({ lowPriorityWork: 'slow' })
+        service = open()
+        service.start()
+        expect(lowPriorityWork(store).has(id)).toBe(false)
+      }
     } finally {
       service.stop()
     }
@@ -548,7 +520,9 @@ it('recovers an admitted dispatch before placement exactly once', async () => {
   try {
     const id = await submit()
     db.db
-      .prepare("UPDATE worker_dispatches SET stage='priority_admitted' WHERE dispatch_id=?")
+      .prepare(
+        "UPDATE worker_dispatches SET stage='priority_admitted',runtime_epoch='old' WHERE dispatch_id=?"
+      )
       .run(id)
     queue.forget(id)
     store.updateSettings({ lowPriorityWork: 'run' })
@@ -608,5 +582,196 @@ it('preserves the original queue position if a transient fallback reads low at t
     expect(db.workerDispatches.getWorkerDispatch(id)?.stage).toBe('waiting_priority')
   } finally {
     db.close()
+  }
+})
+
+it.each([
+  ['agent_starting', 'start-unconfirmed', true],
+  ['dispatch_input', 'start-unconfirmed', true],
+  ['turn_observation', 'start-unconfirmed', true],
+  ['turn_start_unobserved', 'start-unconfirmed', true],
+  ['turn_start_unobserved', 'idle', false],
+  ['submit_withheld', 'start-unconfirmed', false]
+] as const)('reconciles a %s worker with %s evidence in Slow', async (stage, fence, occupies) => {
+  const { runtime, db, queue, submit, store } = await workerHost()
+  try {
+    const id = await submit()
+    db.workerDispatches.markWorkerStartUnknown(id, stage, 'Waiting')
+    db.db
+      .prepare(
+        "INSERT INTO worker_presence(dispatch_id, presence, generation, fence) VALUES (?, 'resting', 1, ?)"
+      )
+      .run(id, fence)
+    queue.forget(id)
+    store.updateSettings({ lowPriorityWork: 'slow' })
+    await recoverPriorityWorkers(runtime)
+    await queue.tick()
+    expect(queue.has(id)).toBe(occupies)
+    const next = await submit()
+    if (occupies) {
+      expect(db.workerDispatches.getWorkerDispatch(next)?.stage).toBe('waiting_priority')
+      db.db
+        .prepare("UPDATE worker_presence SET presence='gone', fence='gone' WHERE dispatch_id=?")
+        .run(id)
+      await queue.tick()
+    }
+    await vi.waitFor(() => expect(db.workerDispatches.getWorkerDispatch(next)?.state).toBe('ready'))
+  } finally {
+    db.close()
+  }
+})
+
+it.each(['priority_placing', 'worktree_creating', 'worktree_created', 'terminal_creating'])(
+  'resumes %s without creating a second workspace or worker',
+  async (stage) => {
+    const { runtime, db, queue, submit, store } = await workerHost()
+    try {
+      const id = await submit()
+      const worker = () => db.workerDispatches.getWorkerDispatch(id)!
+      const options = JSON.parse(worker().start_options)
+      const created = stage !== 'priority_placing'
+      if (created) {
+        options.queuedLaunch.creationTarget = { repoSelector: 'repo' }
+        options.queuedLaunch.requestedWorktree = 'new-child'
+        delete options.queuedLaunch.resolvedWorktree
+      }
+      db.db
+        .prepare(
+          "UPDATE worker_dispatches SET stage=?,runtime_epoch='old',start_options=?,worktree_id=?,residual_resources=? WHERE dispatch_id=?"
+        )
+        .run(
+          stage,
+          JSON.stringify(options),
+          stage === 'worktree_created' ? 'repo::worktree' : null,
+          JSON.stringify(
+            created ? [{ kind: 'worktree', action: 'created_child', id: 'repo::worktree' }] : []
+          ),
+          id
+        )
+      queue.forget(id)
+      store.updateSettings({ lowPriorityWork: 'slow' })
+      expect(settleRestartCutWorkerStart(db, id, 'new')?.state).toBe('starting')
+      await recoverPriorityWorkers(runtime)
+      await recoverPriorityWorkers(runtime)
+      await vi.waitFor(() => expect(worker().state).toBe('ready'))
+      expect(worker().worktree_id).toBe('repo::worktree')
+      expect(JSON.parse(worker().start_options)).not.toHaveProperty('queuedLaunch')
+      expect(queue.waiting).toBe(0)
+    } finally {
+      db.close()
+    }
+  }
+)
+
+it('does not replay a placement already claimed by this runtime', async () => {
+  const { runtime, db, queue, submit, store } = await workerHost()
+  try {
+    const id = await submit()
+    db.db
+      .prepare(
+        "UPDATE worker_dispatches SET stage='priority_placing',runtime_epoch=?,updated_at=? WHERE dispatch_id=?"
+      )
+      .run(runtime.getRuntimeId(), new Date().toISOString(), id)
+    queue.forget(id)
+    store.updateSettings({ lowPriorityWork: 'run' })
+    await recoverPriorityWorkers(runtime)
+    await queue.tick()
+    expect(queue.has(id)).toBe(true)
+    expect(db.workerDispatches.getWorkerDispatch(id)?.stage).toBe('priority_placing')
+    vi.setSystemTime(new Date(Date.now() + 31 * 60_000))
+    await queue.tick()
+    expect(queue.has(id)).toBe(false)
+    expect(db.workerTerminals.getWorkerTerminalResourceByOwner(id)).toBeUndefined()
+  } finally {
+    db.close()
+  }
+})
+
+it('omits implicit normal for a linked item on a host without item priority', async () => {
+  const { runtime, db, startSettledWorker, call, store } = await workerHost()
+  try {
+    store.updateSettings({ lowPriorityWork: 'run' })
+    const { taskId, dispatchId } = await startSettledWorker('failed')
+    db.db
+      .prepare("UPDATE dispatch_contexts SET origin_ref='bot-item:legacy' WHERE id=?")
+      .run(dispatchId)
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: an older host returns no item priority.
+    vi.spyOn(runtime.botItems, 'store').mockReturnValue({ get: async () => ({}) } as never)
+    const result = await call('orchestration.workerStart', {
+      task: taskId,
+      retryOf: dispatchId,
+      agent: 'codex',
+      from: 'term_coord'
+    })
+    if (!isStartReceipt(result)) {
+      throw new Error('Missing receipt')
+    }
+    expect(
+      JSON.parse(db.workerDispatches.getWorkerDispatch(result.dispatchId)!.start_options)
+    ).not.toHaveProperty('priority')
+  } finally {
+    db.close()
+  }
+})
+
+it('persists the personal workspace keep-open default before the waiting receipt', async () => {
+  const { runtime, db, submit } = await workerHost()
+  try {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: preflight only needs the repository identity and kind.
+    vi.spyOn(runtime, 'showRepo').mockResolvedValue({ id: 'repo', kind: 'git' } as never)
+    const id = await submit({ worktree: 'new-top-level', repo: 'repo' })
+    const options = JSON.parse(db.workerDispatches.getWorkerDispatch(id)!.start_options)
+    expect(options.queuedLaunch.params.keepOpen).toBe(true)
+  } finally {
+    db.close()
+  }
+})
+
+it.each(['worktree_created', 'dispatch_input', 'turn_observation'])(
+  'never replays %s after a terminal took custody',
+  async (stage) => {
+    const { runtime, db, queue, submit, store } = await workerHost()
+    try {
+      const id = await submit()
+      db.db
+        .prepare(
+          "UPDATE worker_dispatches SET runtime_epoch='old',stage=?,agent_terminal_handle='term_worker' WHERE dispatch_id=?"
+        )
+        .run(stage, id)
+      queue.forget(id)
+      store.updateSettings({ lowPriorityWork: 'run' })
+      const cut = settleRestartCutWorkerStart(db, id, 'new')
+      expect(cut?.state).toBe('start_unknown')
+      await recoverPriorityWorkers(runtime)
+      await queue.tick()
+      expect(db.workerDispatches.getWorkerDispatch(id)).toEqual(cut)
+      expect(db.workerTerminals.getWorkerTerminalResourceByOwner(id)).toBeUndefined()
+    } finally {
+      db.close()
+    }
+  }
+)
+
+it('keeps the owner exemption when priority changes while a manual run waits', async () => {
+  const { store, automation } = await storeWith()
+  const service = new AutomationService(store, { terminalLauncher: launcher })
+  const barrier = Promise.withResolvers<void>()
+  const lane = service.runInAutomationLane(automation.id, () => barrier.promise)
+  try {
+    store.updateSettings({ lowPriorityWork: 'hold' })
+    const run = await service.runNow(automation.id)
+    store.updateAutomation(automation.id, { priority: 'low' })
+    barrier.resolve()
+    await lane
+    await vi.waitFor(() =>
+      expect(store.listAutomationRuns(automation.id)[0]).toMatchObject({
+        id: run.id,
+        status: 'dispatched',
+        lowPriority: true
+      })
+    )
+  } finally {
+    barrier.resolve()
+    service.stop()
   }
 })

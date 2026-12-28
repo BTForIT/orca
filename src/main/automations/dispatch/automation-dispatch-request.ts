@@ -173,6 +173,7 @@ export async function requestAutomationDispatch(
     if (!current) {
       return returnDurable(run)
     }
+    automation = current
     const deferred = ctx.beforeClaim(current, run)
     if (deferred) {
       return deferred
@@ -181,6 +182,7 @@ export async function requestAutomationDispatch(
   await ctx.runs.updateRun({
     runId: run.id,
     status: 'dispatching',
+    lowPriority: automation.priority === 'low',
     workspaceId: automation.workspaceId,
     error: null
   })

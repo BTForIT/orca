@@ -1,3 +1,4 @@
+import { holdsLowPrioritySlot } from '../../automations/job-admission'
 // Starts each bot's looks: on its Look around hours, and on Look now (Settings, or a bot's onboarding).
 // A look is a new conversation in the bot's home whose session the store records before it starts,
 // which is how its launch, its tool calls and Orca's own commands know it may only read.
@@ -187,7 +188,13 @@ export class BotLookAroundRunner {
     const waiting = queue.enqueue({
       id,
       since,
-      active: () => this.running.has(bot.id),
+      active: () =>
+        this.running.has(bot.id) &&
+        this.deps.store
+          .get(bot.id)
+          .runs.some((run) =>
+            holdsLowPrioritySlot({ kind: 'look', startedAt: run.startedAt, endedAt: run.endedAt })
+          ),
       skipOnHold: () => {
         this.change(bot.id, (current) => ({
           ...current,

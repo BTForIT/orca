@@ -237,7 +237,7 @@ export type AutomationRunsPage = {
 
 export type AutomationDispatchResult = Pick<
   AutomationRun,
-  'handledInTurn' | 'notStarted' | 'retryableStartFailure' | 'priorityWait'
+  'handledInTurn' | 'notStarted' | 'retryableStartFailure' | 'priorityWait' | 'lowPriority'
 > & {
   runId: string
   /** When set, the update requires the target run to belong to this automation. */

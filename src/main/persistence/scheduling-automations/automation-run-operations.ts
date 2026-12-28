@@ -257,6 +257,7 @@ export function updateAutomationRun(
     errorParams: _p,
     providerDetail: _d,
     priorityWait: _wait,
+    lowPriority,
     ...current
   } = guarded.previous
   const now = Date.now()
@@ -266,6 +267,7 @@ export function updateAutomationRun(
     : null
   const updated: AutomationRun = {
     ...current,
+    ...((result.lowPriority ?? lowPriority) ? { lowPriority: true } : {}),
     status: result.status,
     ...(result.status === 'pending' && result.priorityWait
       ? { priorityWait: result.priorityWait }

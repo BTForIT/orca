@@ -180,7 +180,11 @@ export async function createWorkerWorktree(args: {
   const creating = { dispatchId, stage: 'worktree_creating' }
   const recordWorktreeLeft = (id: string): void => {
     const residualResources = [{ kind: 'worktree', action, id }]
-    db.workerStages.recordWorkerStage({ ...creating, residualResources })
+    db.workerStages.recordWorkerStage({
+      ...creating,
+      residualResources,
+      carriesBrief: args.withAgentTerminal && Boolean(args.startupPrompt)
+    })
   }
   let terminalCreation: RuntimeTerminalCreate | undefined
   db.workerStages.recordWorkerStage({ ...creating, effects })

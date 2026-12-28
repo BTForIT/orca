@@ -11,7 +11,7 @@ import {
 } from '../../db/worker-dispatch/restart-cut-worker-start'
 import {
   isWorkerAwaitingAgent,
-  waitingForPriority
+  recoverablePlacement
 } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
 import { reportFailedWorkerStart } from './failed-worker-start-report'
 import { isStructuredWorkerHandle } from '../../../../../shared/orchestration/workers/structured-worker-handle'
@@ -137,7 +137,7 @@ export function settleRestartCutStart(
 ): WorkerDispatchRow | undefined {
   const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
   const runtimeId = runtime.getRuntimeId()
-  if (waitingForPriority(worker)) {
+  if (recoverablePlacement(worker)) {
     return worker
   }
   const cut = worker?.state === 'starting' && worker.runtime_epoch !== runtimeId

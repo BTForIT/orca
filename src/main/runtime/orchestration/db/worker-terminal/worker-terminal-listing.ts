@@ -1,3 +1,4 @@
+import { recoverablePlacement } from '../worker-dispatch/worker-awaiting-agent-stage'
 import { OrchestrationStore } from '../orchestration-store'
 import type { DispatchStatus } from '../orchestration-records'
 import type { WorkerAutoCloseState } from '../../../../../shared/orchestration/workers/worker-auto-close'
@@ -87,6 +88,10 @@ type WorkerTerminalListingParams = {
 
 type ListedWorkerTerminal = {
   priorityOptions?: string
+  priorityPresence?: string | null
+  priorityFence?: string | null
+  priorityStale?: boolean
+  lowPriority?: boolean
   dispatchId: string
   taskId: string
   runId: string
@@ -122,13 +127,10 @@ export function listWorkerTerminalResources(
     values.push(params.runId)
   }
   if (params.lowPrioritySince) {
-    where.push(`(w.state IN ('starting', 'ready') OR (w.state='start_unknown' AND w.stage='agent_starting'))
-      AND (w.stage IN ('waiting_priority','priority_admitted') OR
-        (w.state='ready' AND w.agent_terminal_handle IS NOT NULL) OR
-        julianday(w.updated_at) >= julianday(?))
-      AND CASE WHEN json_valid(w.start_options) THEN json_extract(w.start_options, '$.priority') END = 'low'
-      AND NOT EXISTS (SELECT 1 FROM worker_presence p
-                      WHERE p.dispatch_id = d.id AND p.presence != 'working')`)
+    where.push(`d.status IN ('pending', 'dispatched') AND w.state IN ('starting', 'ready', 'start_unknown')
+      AND CASE WHEN json_valid(w.start_options) THEN
+        json_extract(w.start_options, '$.priority') = 'low' OR json_type(w.start_options, '$.queuedLaunch') = 'object'
+      END`)
     values.push(params.lowPrioritySince)
   }
   if (params.dispatchIds) {
@@ -187,7 +189,17 @@ export function listWorkerTerminalResources(
               COALESCE(r.pane_key, d.assignee_pane_key) AS raw_pane_key,
               COALESCE(w.worktree_id, r.worktree_id) AS worktree_id,
               w.stage AS worker_stage,
-              ${params.lowPrioritySince ? "CASE WHEN w.stage IN ('waiting_priority','priority_admitted') THEN w.start_options END AS priority_options," : ''}
+              ${
+                params.lowPrioritySince
+                  ? `
+                CASE WHEN w.state='starting' AND w.agent_terminal_handle IS NULL AND r.id IS NULL AND
+                    json_type(w.start_options, '$.queuedLaunch')='object'
+                  THEN w.start_options END AS priority_options,
+                json_extract(w.start_options, '$.priority') = 'low' AS low_priority,
+                p.presence AS priority_presence, p.fence AS priority_fence,
+                w.agent_terminal_handle IS NULL AND julianday(w.updated_at) < julianday(?) AS priority_stale,`
+                  : ''
+              }
               ${WORKER_TERMINAL_HANDED_ON_TO_SQL} AS handed_on_to,
               t.parent_id AS parent_task_id,
               d.task_id, d.run_id, d.status AS dispatch_status,
@@ -203,6 +215,7 @@ export function listWorkerTerminalResources(
               ) AS pending_approval
          FROM dispatch_contexts d
          LEFT JOIN worker_dispatches w ON w.dispatch_id = d.id
+         ${params.lowPrioritySince ? 'LEFT JOIN worker_presence p ON p.dispatch_id = d.id' : ''}
          LEFT JOIN tasks t ON t.id = d.task_id AND t.run_id = d.run_id
          LEFT JOIN worker_terminal_resources r ON r.owner_dispatch_id = d.id
         ${detailWhere.length > 0 ? `WHERE ${detailWhere.join(' AND ')}` : ''}
@@ -216,6 +229,10 @@ export function listWorkerTerminalResources(
     worktree_id: string | null
     worker_stage: string | null
     priority_options?: string | null
+    priority_presence?: string | null
+    priority_fence?: string | null
+    priority_stale?: number
+    low_priority?: number
     handed_on_to: string | null
     parent_task_id: string | null
     task_id: string
@@ -248,7 +265,24 @@ export function listWorkerTerminalResources(
       workerState: row.worker_state,
       dispatchStatus: row.dispatch_status,
       workerStage: row.worker_stage,
-      ...(row.priority_options ? { priorityOptions: row.priority_options } : {}),
+      ...(params.lowPrioritySince
+        ? {
+            priorityOptions:
+              row.priority_options &&
+              recoverablePlacement({
+                state: 'starting',
+                stage: row.worker_stage ?? '',
+                agent_terminal_handle: null,
+                start_options: row.priority_options
+              })
+                ? row.priority_options
+                : undefined,
+            priorityPresence: row.priority_presence,
+            priorityFence: row.priority_fence,
+            priorityStale: Boolean(row.priority_stale),
+            lowPriority: Boolean(row.low_priority)
+          }
+        : {}),
       agentTerminalHandle,
       paneKey,
       worktreeId: row.worktree_id,

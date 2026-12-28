@@ -7,6 +7,7 @@ export class WorkerStageStore extends OrchestrationStore {
   recordWorkerStage(params: {
     dispatchId: string
     stage: string
+    carriesBrief?: boolean
     worktreeId?: string
     terminalHandle?: string
     setupState?: string
@@ -23,6 +24,14 @@ export class WorkerStageStore extends OrchestrationStore {
           `Dispatch ${params.dispatchId} was not found.`
         )
       }
+      let startOptions = current.start_options
+      if (
+        (params.terminalHandle || params.carriesBrief) &&
+        startOptions.includes('"queuedLaunch"')
+      ) {
+        const { queuedLaunch: _placed, ...options } = JSON.parse(startOptions)
+        startOptions = JSON.stringify(options)
+      }
       this.db.exec('SAVEPOINT worker_stage_transition')
       try {
         transitionLifecycleWithDb(this.db, {
@@ -32,6 +41,7 @@ export class WorkerStageStore extends OrchestrationStore {
           to: params.state ?? current.state,
           projection: {
             stage: params.stage,
+            ...(startOptions !== current.start_options ? { start_options: startOptions } : {}),
             worktree_id: params.worktreeId ?? current.worktree_id,
             agent_terminal_handle: params.terminalHandle ?? current.agent_terminal_handle,
             setup_state: params.setupState ?? current.setup_state,

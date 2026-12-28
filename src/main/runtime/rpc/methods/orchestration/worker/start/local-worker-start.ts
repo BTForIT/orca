@@ -1,3 +1,5 @@
+import { coordinatorKeepOpenByDefault } from './worker-keep-open-default'
+import { botOfSession } from '../../../../../../bots/chats/bot-session-tabs'
 import { waitingForPriority } from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
 import { startPriorityWorker, type QueuedLaunch } from './priority-worker-start'
 import { workerJobPriority } from '../../../bots/items/worker-origin'
@@ -131,7 +133,23 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     : origin
       ? await workerJobPriority(runtime, { ...params, origin })
       : params.priority
-  const effective = { ...params, origin, priority }
+  const effective = { ...params, origin, priority: priority === 'normal' ? undefined : priority }
+  if (
+    priority === 'low' &&
+    !params.keepOpen &&
+    callerSession?.kind !== 'peer' &&
+    coordinatorKeepOpenByDefault(
+      db,
+      requestedWorktree,
+      {
+        orcaSessionId: coordinator?.orcaSessionId ?? null,
+        creatorDispatchId: args.helperCreator?.id ?? null
+      },
+      (sessionId) => botOfSession(runtime.bots, sessionId) !== null
+    )
+  ) {
+    effective.keepOpen = true
+  }
   const plan: QueuedLaunch = {
     params: { ...effective, spec: undefined },
     requestedWorktree,
@@ -190,8 +208,6 @@ export async function launchAcceptedWorker(
   const terminal = params.terminal && resolveDispatchAssigneeParty(params.terminal, db)
   const chat = terminal ? chatAssigneeOf(terminal) : null
   if (waitingForPriority(started.worker)) {
-    const options = JSON.parse(started.worker.start_options)
-    delete options.queuedLaunch
     const placed = db.lifecycle.transitionLifecycle({
       entity: 'worker',
       id: started.dispatch.id,
@@ -199,8 +215,7 @@ export async function launchAcceptedWorker(
       fromWorkerStage: 'priority_admitted',
       to: 'starting',
       projection: {
-        stage: 'accepted',
-        start_options: JSON.stringify({ ...options, priority: params.priority })
+        stage: 'priority_placing'
       }
     })
     if (!placed.changed) {

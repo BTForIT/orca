@@ -1,3 +1,4 @@
+import { mayStartNow, type PriorityRequest } from './job-admission'
 import type { LowPriorityMode } from '#shared/job-priority'
 
 type Host = { getSettings(): { lowPriorityWork?: LowPriorityMode } }
@@ -42,13 +43,13 @@ export class LowPriorityWork {
     return this.pending.size
   }
 
-  enqueue(job: Job, bypass = false): boolean {
+  enqueue(job: Job, request: PriorityRequest = { priority: 'low' }): boolean {
     if (this.running.has(job.id)) {
       return false
     }
     this.pending.set(job.id, job)
     this.onDemand?.()
-    if (bypass) {
+    if (request.claimed || request.ownerRun || request.priority !== 'low') {
       this.launch(job)
     } else {
       this.drain()
@@ -57,10 +58,10 @@ export class LowPriorityWork {
   }
 
   // A lane or an item read can outlive admission. Restore the original arrival time on deferral.
-  recheck(id: string): 'hold' | 'slow' | undefined {
+  recheck(id: string, request: PriorityRequest): 'hold' | 'slow' | undefined {
     const job = this.running.get(id)
     const mode = this.mode()
-    if (!job || mode === 'run' || (mode === 'slow' && this.running.size === 1)) {
+    if (!job || mode === 'run' || mayStartNow(request, mode, this.running.size > 1)) {
       return
     }
     this.running.delete(id)
@@ -115,15 +116,15 @@ export class LowPriorityWork {
         continue
       }
       const mode = this.mode()
-      if (mode === 'hold') {
+      if (!mayStartNow({ priority: 'low' }, mode, this.running.size > 0)) {
+        if (mode === 'slow') {
+          return
+        }
         if (job.skipOnHold) {
           this.pending.delete(job.id)
           job.skipOnHold()
         }
         continue
-      }
-      if (mode === 'slow' && this.running.size > 0) {
-        return
       }
       this.launch(job)
     }
