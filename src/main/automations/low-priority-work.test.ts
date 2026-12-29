@@ -632,3 +632,62 @@ it.each([
     }
   }
 )
+
+it.each([
+  ['run', 'window'],
+  ['slow', 'window'],
+  ['run', 'wake'],
+  ['slow', 'wake']
+] as const)(
+  'retains a low occurrence held in its lane until %s has a ready %s',
+  async (mode, gate) => {
+    const { store, automation } = await storeWith({ priority: 'low', missedRunGraceMinutes: 60 })
+    const starts: string[] = []
+    let available = true
+    let settled = true
+    const service = new AutomationService(store, {
+      tickMs: 50,
+      terminalLauncher: {
+        available: () => available,
+        launch: async ({ run }) => {
+          starts.push(run.id)
+          return launcher.launch()
+        }
+      }
+    })
+    const queue = lowPriorityWork(store)
+    const lane = Promise.withResolvers<void>()
+    const held = service.runInAutomationLane(automation.id, () => lane.promise)
+    const runs = () => store.listAutomationRuns(automation.id)
+    service.wakeGate.settled = () => settled
+    try {
+      store.updateSettings({ lowPriorityWork: 'run' })
+      vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+      service.start()
+      await vi.waitFor(() => expect(runs()[0]?.status).toBe('pending'))
+      const { id, createdAt, scheduledFor } = runs()[0]
+      store.updateSettings({ lowPriorityWork: 'hold' })
+      lane.resolve()
+      await held
+      await vi.waitFor(() => expect(runs()[0]?.priorityWait).toBe('hold'))
+      available = gate !== 'window'
+      settled = gate !== 'wake'
+      store.updateSettings({ lowPriorityWork: mode })
+      queue.drain()
+      await service.runInAutomationLane(automation.id, async () => {})
+      expect(runs()).toMatchObject([{ id, createdAt, scheduledFor, status: 'pending' }])
+      expect(queue.waiting).toBe(1)
+      expect(starts).toEqual([])
+      available = true
+      settled = true
+      await vi.waitFor(() =>
+        expect(runs()).toMatchObject([{ id, createdAt, scheduledFor, status: 'dispatched' }])
+      )
+      await queue.tick()
+      expect(starts).toEqual([id])
+    } finally {
+      lane.resolve()
+      service.stop()
+    }
+  }
+)

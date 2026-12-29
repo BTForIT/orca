@@ -415,14 +415,13 @@ export class AutomationService {
     const queue = lowPriorityWork(this.store)
     const job: Parameters<typeof queue.enqueue>[0] = {
       ...this.lowJob(run),
-      ready:
-        (run.priorityWait || inLane) && !run.ownerRun
-          ? () =>
-              (run.trigger !== 'scheduled' || this.wakeGate.settled()) &&
-              (Boolean(automation.bot) ||
-                this.allowRemoteHostScheduling ||
-                Boolean(this.availableLauncher()))
-          : undefined,
+      waited: Boolean(run.priorityWait),
+      readyAfterWait: () =>
+        run.ownerRun ||
+        ((run.trigger !== 'scheduled' || this.wakeGate.settled()) &&
+          (Boolean(automation.bot) ||
+            this.allowRemoteHostScheduling ||
+            Boolean(this.availableLauncher()))),
       waiting: (pass) => {
         const current = this.snapshot(pass, run.id)
         if (current?.status !== 'pending') {

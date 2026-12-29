@@ -8,9 +8,14 @@ type Job = {
   since: number
   active: (pass: object) => Activity | Promise<Activity>
   start: () => void
-  ready?: () => boolean
+  waited?: boolean
+  readyAfterWait?: () => boolean
   skipOnHold?: () => void
   waiting?: (pass: object) => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
+}
+
+function ready(job: Job): boolean {
+  return !job.waited || job.readyAfterWait?.() !== false
 }
 
 const hosts = new WeakMap<Host, LowPriorityWork>()
@@ -58,7 +63,11 @@ export class LowPriorityWork {
     } else {
       this.drain()
     }
-    return this.pending.has(job.id)
+    if (!this.pending.has(job.id)) {
+      return false
+    }
+    job.waited = true
+    return true
   }
 
   // A lane or an item read can outlive admission. Restore the original arrival time on deferral.
@@ -69,6 +78,7 @@ export class LowPriorityWork {
       return
     }
     this.running.delete(id)
+    job.waited = true
     this.pending.set(id, job)
     return mode
   }
@@ -88,7 +98,7 @@ export class LowPriorityWork {
   // A queued automation can lose its window while waiting for its lane.
   deferIfUnavailable(id: string): boolean {
     const job = this.running.get(id)
-    if (!job || job.ready?.() !== false) {
+    if (!job || ready(job)) {
       return false
     }
     this.running.delete(id)
@@ -98,7 +108,7 @@ export class LowPriorityWork {
   }
 
   private launch(job: Job): void {
-    if (job.ready?.() === false) {
+    if (!ready(job)) {
       return
     }
     this.pending.delete(job.id)
