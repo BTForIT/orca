@@ -59,6 +59,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
   {
     name: 'automations',
     keys: [
+      'automations low-priority',
       'automations list',
       'automations show',
       'automations create',
