@@ -162,14 +162,7 @@ export function createAutomationRun(
     ...(rerun ? { rerun } : {}),
     status: 'pending',
     ...(automation.priority === 'low'
-      ? {
-          lowPriority: true,
-          ...(ownerRun ? { ownerRun: true as const } : {}),
-          priorityWait:
-            !ownerRun && operations.state.settings?.lowPriorityWork !== 'run'
-              ? operations.state.settings?.lowPriorityWork
-              : undefined
-        }
+      ? { lowPriority: true, ...(ownerRun ? { ownerRun: true as const } : {}) }
       : {}),
     trigger,
     workspaceId: automation.workspaceId,

@@ -1,3 +1,5 @@
+import type { AutomationRun } from '#shared/automations/history/automation-run'
+import type { AutomationRunWriter } from './run-history/run-writer'
 import { mayStartNow, type PriorityRequest } from './job-admission'
 import type { LowPriorityMode } from '#shared/job-priority'
 
@@ -14,8 +16,8 @@ type Job = {
   waiting?: (pass: object) => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
 }
 
-function ready(job: Job): boolean {
-  return !job.waited || job.readyAfterWait?.() !== false
+function ready(job: Job, slow = false): boolean {
+  return (!slow && !job.waited) || job.readyAfterWait?.() !== false
 }
 
 const hosts = new WeakMap<Host, LowPriorityWork>()
@@ -52,6 +54,37 @@ export class LowPriorityWork {
     return this.pending.size
   }
 
+  admitAutomation(
+    run: AutomationRun,
+    request: PriorityRequest,
+    runs: AutomationRunWriter,
+    job?: Job
+  ): Promise<AutomationRun> | undefined {
+    if (job) {
+      this.enqueue(job, request)
+    } else {
+      this.recheck(run.id, request)
+    }
+    const waiting = this.pending.get(run.id)
+    if (!waiting) {
+      return
+    }
+    waiting.waited = true
+    const mode = this.mode()
+    if (run.priorityWait || mode === 'run') {
+      return Promise.resolve(run)
+    }
+    // The guarded writer replaces the pending row synchronously, before its first flush.
+    return runs
+      .updateRun({ runId: run.id, status: 'pending', lowPriority: true, priorityWait: mode })
+      .then((current) => {
+        if (current.status !== 'pending' && this.pending.get(run.id) === waiting) {
+          this.pending.delete(run.id)
+        }
+        return current
+      })
+  }
+
   enqueue(job: Job, request: PriorityRequest = { priority: 'low' }): boolean {
     if (this.running.has(job.id) || this.suspended.has(job.id)) {
       return false
@@ -63,11 +96,7 @@ export class LowPriorityWork {
     } else {
       this.drain()
     }
-    if (!this.pending.has(job.id)) {
-      return false
-    }
-    job.waited = true
-    return true
+    return this.pending.has(job.id)
   }
 
   // A lane or an item read can outlive admission. Restore the original arrival time on deferral.
@@ -78,7 +107,6 @@ export class LowPriorityWork {
       return
     }
     this.running.delete(id)
-    job.waited = true
     this.pending.set(id, job)
     return mode
   }
@@ -107,8 +135,8 @@ export class LowPriorityWork {
     return true
   }
 
-  private launch(job: Job): void {
-    if (!ready(job)) {
+  private launch(job: Job, slow = false): void {
+    if (!ready(job, slow)) {
       return
     }
     this.pending.delete(job.id)
@@ -220,7 +248,7 @@ export class LowPriorityWork {
         }
         continue
       }
-      this.launch(job)
+      this.launch(job, mode === 'slow')
     }
   }
 

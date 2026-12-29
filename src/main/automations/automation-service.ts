@@ -446,7 +446,15 @@ export class AutomationService {
     if (inLane) {
       queue.track(job)
     } else {
-      queue.enqueue(job, { priority: automation.priority, ownerRun: run.ownerRun })
+      const wait = queue.admitAutomation(
+        run,
+        { priority: automation.priority, ownerRun: run.ownerRun },
+        this.runs,
+        job
+      )
+      if (wait) {
+        return wait
+      }
     }
     return launching ?? Promise.resolve(run)
   }
@@ -490,19 +498,11 @@ export class AutomationService {
                 true
               )
             }
-            const reason = queue.recheck(run.id, {
-              priority: current.priority,
-              ownerRun: run.ownerRun
-            })
-            if (reason) {
-              return this.runs.updateRun({
-                runId: pending.id,
-                status: 'pending',
-                lowPriority: true,
-                priorityWait: reason
-              })
-            }
-            return undefined
+            return queue.admitAutomation(
+              pending,
+              { priority: current.priority, ownerRun: run.ownerRun },
+              this.runs
+            )
           },
           launcher: () => this.availableLauncher(),
           botDispatcher: this.opts.botDispatcher ?? null,
