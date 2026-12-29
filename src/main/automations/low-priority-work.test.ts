@@ -512,3 +512,123 @@ it('keeps the owner exemption when priority changes while a manual run waits', a
     service.stop()
   }
 })
+
+it.each([
+  'slow',
+  'hold to slow',
+  'hold to run',
+  'worker',
+  'headless chat',
+  'dark wake',
+  'lost window'
+] as const)(
+  'retains a saved occurrence until its launch surface is ready (%s)',
+  async (scenario) => {
+    const server = scenario === 'headless chat'
+    const { store, automation } = await storeWith({
+      priority: 'low',
+      missedRunGraceMinutes: 60,
+      launchSetupPatch: server ? { surface: 'chat' } : undefined
+    })
+    const queue = lowPriorityWork(store)
+    store.updateSettings({ lowPriorityWork: 'hold' })
+    vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+    const before = new AutomationService(store, { terminalLauncher: launcher })
+    before.start()
+    const runs = () => store.listAutomationRuns(automation.id)
+    await vi.waitFor(() => expect(queue.waiting).toBe(1))
+    const { id, scheduledFor, createdAt } = runs()[0]
+    before.stop()
+    const { db, runtime, call, activeRunId } = createWorkerReleaseFixture(store)
+    const launches: string[] = []
+    let ready = scenario === 'dark wake' || scenario === 'lost window'
+    let settled = scenario !== 'dark wake'
+    const recovered = Promise.withResolvers<void>()
+    const after = new AutomationService(store, {
+      tickMs: 50,
+      allowRemoteHostScheduling: server,
+      terminalLauncher: {
+        available: () => ready,
+        launch: async ({ run }) => {
+          launches.push(run.id)
+          return launcher.launch()
+        }
+      },
+      chatDispatcher: async ({ run }) => {
+        launches.push(run.id)
+        return {
+          workspaceId: 'r1::wt1',
+          terminalSessionId: null,
+          sessionKind: 'chat',
+          chatSessionId: 'chat'
+        }
+      },
+      recoverWorkers: async () => {
+        await recoverPriorityWorkers(runtime)
+        recovered.resolve()
+      }
+    })
+    after.wakeGate.settled = () => settled
+    const nextTick = () =>
+      new Promise<void>((resolve) => {
+        after.onTick = () => resolve()
+      })
+    const lane = Promise.withResolvers<void>()
+    if (scenario === 'lost window') {
+      void after.runInAutomationLane(automation.id, () => lane.promise)
+    }
+    try {
+      if (!scenario.startsWith('hold')) {
+        store.updateSettings({ lowPriorityWork: 'slow' })
+      }
+      after.start()
+      await recovered.promise
+      if (scenario.startsWith('hold')) {
+        store.updateSettings({ lowPriorityWork: scenario === 'hold to run' ? 'run' : 'slow' })
+        queue.drain()
+      }
+      await nextTick()
+      if (scenario === 'lost window') {
+        ready = false
+        lane.resolve()
+      }
+      await nextTick()
+      await after.runInAutomationLane(automation.id, async () => {})
+      if (scenario === 'worker') {
+        const task = db.tasks.createTask({ spec: 'Check changes', runId: activeRunId })
+        const receipt = await call('orchestration.workerStart', {
+          task: task.id,
+          from: 'term_coord',
+          priority: 'low',
+          agent: 'codex'
+        })
+        if (!isStartReceipt(receipt)) {
+          throw new Error('Missing dispatch')
+        }
+        expect(receipt.state).toBe('ready')
+        db.workerReports.settleWorkerReport({
+          taskId: task.id,
+          dispatchId: receipt.dispatchId,
+          outcome: 'succeeded',
+          result: 'Done'
+        })
+      }
+      if (!server) {
+        expect(runs()).toMatchObject([{ id, createdAt, scheduledFor, status: 'pending' }])
+        expect(launches).toHaveLength(0)
+        expect(queue.waiting).toBe(1)
+        ready = true
+        settled = true
+      }
+      await vi.waitFor(() =>
+        expect(runs()).toMatchObject([{ id, createdAt, scheduledFor, status: 'dispatched' }])
+      )
+      await nextTick()
+      expect(launches).toEqual([id])
+    } finally {
+      lane.resolve()
+      after.stop()
+      db.close()
+    }
+  }
+)

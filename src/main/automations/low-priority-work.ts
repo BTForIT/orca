@@ -8,6 +8,7 @@ type Job = {
   since: number
   active: (pass: object) => Activity | Promise<Activity>
   start: () => void
+  ready?: () => boolean
   skipOnHold?: () => void
   waiting?: (pass: object) => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
 }
@@ -84,7 +85,22 @@ export class LowPriorityWork {
     entries.set(job.id, job)
   }
 
+  // A queued automation can lose its window while waiting for its lane.
+  deferIfUnavailable(id: string): boolean {
+    const job = this.running.get(id)
+    if (!job || job.ready?.() !== false) {
+      return false
+    }
+    this.running.delete(id)
+    this.pending.set(id, job)
+    this.drain()
+    return true
+  }
+
   private launch(job: Job): void {
+    if (job.ready?.() === false) {
+      return
+    }
     this.pending.delete(job.id)
     this.track(job)
     job.start()

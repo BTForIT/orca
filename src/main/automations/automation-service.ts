@@ -415,6 +415,14 @@ export class AutomationService {
     const queue = lowPriorityWork(this.store)
     const job: Parameters<typeof queue.enqueue>[0] = {
       ...this.lowJob(run),
+      ready:
+        (run.priorityWait || inLane) && !run.ownerRun
+          ? () =>
+              (run.trigger !== 'scheduled' || this.wakeGate.settled()) &&
+              (Boolean(automation.bot) ||
+                this.allowRemoteHostScheduling ||
+                Boolean(this.availableLauncher()))
+          : undefined,
       waiting: (pass) => {
         const current = this.snapshot(pass, run.id)
         if (current?.status !== 'pending') {
@@ -453,12 +461,20 @@ export class AutomationService {
     return this.runInAutomationLane(automation.id, async () => {
       const { requestAutomationDispatch, runAutomationRequestPrecheck } =
         await import('./dispatch/automation-dispatch-request')
+      const deferred = () =>
+        this.lowJobs.has(run.id) && lowPriorityWork(this.store).deferIfUnavailable(run.id)
+      if (deferred()) {
+        return run
+      }
       return requestAutomationDispatch(
         {
           store: this.store,
           runs: this.runs,
           isActive: () => !this.stopped && generation === this.dispatchGeneration,
           beforeClaim: (current, pending) => {
+            if (deferred()) {
+              return Promise.resolve(pending)
+            }
             if (current.priority !== 'low') {
               if (this.lowJobs.delete(run.id)) {
                 lowPriorityWork(this.store).finish(run.id)
