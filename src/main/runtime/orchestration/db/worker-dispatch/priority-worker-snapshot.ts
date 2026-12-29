@@ -34,5 +34,3 @@ export async function activeLowWorkers(db: OrchestrationDb) {
     ])
   )
 }
-
-export type PriorityWorkerSnapshot = Awaited<ReturnType<typeof activeLowWorkers>>

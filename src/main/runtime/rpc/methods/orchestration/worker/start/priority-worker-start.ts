@@ -1,12 +1,10 @@
+import { loadOrchestrationDbClass } from '../../../../../orchestration/db/orchestration-db-class'
 import { jobActivity } from '../../../../../../automations/job-admission'
 import { priorityWaitReason } from '#shared/job-priority'
 import { lowPriorityWork } from '../../../../../../automations/low-priority-work'
 import type { OrcaRuntimeService } from '../../../../../orca-runtime'
 import type { OrchestrationDb } from '../../../../../orchestration/db/orchestration-db'
-import {
-  activeLowWorkers,
-  type PriorityWorkerSnapshot
-} from '../../../../../orchestration/db/worker-dispatch/priority-worker-snapshot'
+import { activeLowWorkers } from '../../../../../orchestration/db/worker-dispatch/priority-worker-snapshot'
 import { recoverablePlacement } from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
 import { workerJobPriority } from '../../../bots/items/worker-origin'
 import type { WorkerDispatchRow } from '../../../../../orchestration/db/orchestration-records'
@@ -162,16 +160,17 @@ export function startPriorityWorker(
   return result ?? Promise.resolve(receipt())
 }
 
-export async function recoverPriorityWorkers(
-  runtime: OrcaRuntimeService,
-  snapshot?: PriorityWorkerSnapshot
-): Promise<void> {
-  const db = runtime.getExistingOrchestrationDb()
+export async function recoverPriorityWorkers(runtime: OrcaRuntimeService): Promise<void> {
+  let db = runtime.getExistingOrchestrationDb()
+  if (!db && runtime.parts.orchestration.orchestrationDatabase.fileExists()) {
+    await loadOrchestrationDbClass()
+    db = runtime.getExistingOrchestrationDb()
+  }
   if (!db) {
     return
   }
   const queue = lowPriorityWork(runtime.requireStore())
-  const rows = snapshot ?? (await activeLowWorkers(db))
+  const rows = await activeLowWorkers(db)
   const { launchAcceptedWorker } = await import('./local-worker-start')
   for (const [id, row] of [...rows].toReversed()) {
     if (queue.has(id)) {

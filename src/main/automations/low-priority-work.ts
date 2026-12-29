@@ -17,7 +17,7 @@ const hosts = new WeakMap<Host, LowPriorityWork>()
 export function lowPriorityWork(host: Host): LowPriorityWork {
   let queue = hosts.get(host)
   if (!queue) {
-    queue = new LowPriorityWork(() => host.getSettings().lowPriorityWork ?? 'run')
+    queue = new LowPriorityWork(() => host.getSettings?.().lowPriorityWork ?? 'run')
     hosts.set(host, queue)
   }
   return queue
@@ -26,7 +26,8 @@ export function lowPriorityWork(host: Host): LowPriorityWork {
 /** The run and dispatch records own recovery. Only their live launch callbacks are held here. */
 export class LowPriorityWork {
   onDemand?: () => void
-  private restoring = false
+  private recovery: 'unknown' | 'requested' | 'reading' | 'retry' | 'known' = 'unknown'
+  private read?: () => Promise<void>
   private readonly pending = new Map<string, Job>()
   private readonly running = new Map<string, Job>()
   private readonly suspended = new Map<string, Job>()
@@ -63,7 +64,7 @@ export class LowPriorityWork {
   recheck(id: string, request: PriorityRequest): 'hold' | 'slow' | undefined {
     const job = this.running.get(id)
     const mode = this.mode()
-    if (!job || mode === 'run' || mayStartNow(request, mode, this.running.size > 1)) {
+    if (!job || mode === 'run' || mayStartNow(request, mode, this.occupied(1))) {
       return
     }
     this.running.delete(id)
@@ -100,15 +101,62 @@ export class LowPriorityWork {
     this.drain()
   }
 
-  async restore(read: () => Promise<void>): Promise<void> {
-    // Recover all three kinds before choosing the oldest waiting job.
-    this.restoring = true
-    try {
-      await read()
-    } finally {
-      this.restoring = false
-      this.drain()
+  start(read?: () => Promise<void>): void {
+    this.read = read
+    if (!read) {
+      this.recovery = 'known'
+    } else if (this.recovery !== 'requested') {
+      this.recovery = 'unknown'
     }
+    this.drain()
+  }
+
+  stop(): void {
+    this.read = undefined
+    this.recovery = 'unknown'
+  }
+
+  get recoveryStarted(): boolean {
+    return this.recovery !== 'unknown'
+  }
+
+  // A saved plan may need a launch even in Run. The restart reporter never waits on this.
+  requestRecovery(): void {
+    if (this.recovery !== 'unknown' && this.recovery !== 'requested') {
+      return
+    }
+    const read = this.read
+    if (!read) {
+      this.recovery = 'requested'
+      this.onDemand?.()
+      return
+    }
+    this.recovery = 'reading'
+    void read().then(
+      () => {
+        if (this.read === read) {
+          this.recovery = 'known'
+          this.drain()
+        }
+      },
+      (error) => {
+        if (this.read === read) {
+          this.recovery = 'retry'
+          console.warn('[priority] Could not recover workers', error)
+        }
+      }
+    )
+  }
+
+  retryRecovery(): void {
+    if (this.recovery === 'retry') {
+      this.recovery = 'requested'
+      this.requestRecovery()
+    }
+  }
+
+  private occupied(own: number): boolean {
+    return this.recovery !== 'known' || this.running.size > own
   }
 
   get needsRefresh(): boolean {
@@ -120,7 +168,10 @@ export class LowPriorityWork {
   }
 
   drain(): void {
-    if (this.needsRefresh && this.pending.size && !this.running.size && !this.restoring) {
+    if (this.recovery === 'requested' || (this.recovery === 'unknown' && this.mode() !== 'run')) {
+      this.requestRecovery()
+    }
+    if (this.needsRefresh && this.pending.size && !this.occupied(0)) {
       void this.refreshSuspended().then(() => this.admit())
     } else {
       this.admit()
@@ -128,15 +179,12 @@ export class LowPriorityWork {
   }
 
   private admit(): void {
-    if (this.restoring) {
-      return
-    }
     for (const job of [...this.pending.values()].sort((a, b) => a.since - b.since)) {
       if (!this.pending.has(job.id)) {
         continue
       }
       const mode = this.mode()
-      if (!mayStartNow({ priority: 'low' }, mode, this.running.size > 0)) {
+      if (!mayStartNow({ priority: 'low' }, mode, this.occupied(0))) {
         if (mode === 'slow') {
           return
         }
@@ -160,7 +208,13 @@ export class LowPriorityWork {
       if (!job.waiting) {
         continue
       }
-      const action = await job.waiting(pass)
+      let action
+      try {
+        action = await job.waiting(pass)
+      } catch (error) {
+        console.warn('[priority] Could not check waiting job', error)
+        continue
+      }
       if (this.pending.get(id) !== job) {
         continue
       }

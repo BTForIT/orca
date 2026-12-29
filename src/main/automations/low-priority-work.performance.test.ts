@@ -49,6 +49,8 @@ it('restores and observes waiting workers without per-dispatch writer reads', as
         return { queue, runtime, db, statements }
       },
       async ({ queue, runtime, db, statements }, size) => {
+        const recovery = recoverPriorityWorkers(runtime)
+        queue.start(() => recovery)
         await reportWorkerStopsAcrossRestart({
           db,
           chats: null,
@@ -57,8 +59,9 @@ it('restores and observes waiting workers without per-dispatch writer reads', as
           reportUnconfirmedStart: async () => {
             throw new Error('Unplaced workers cannot have sent a brief')
           },
-          recoverPriorityWorkers: (rows) => recoverPriorityWorkers(runtime, rows)
+          priorityQueue: queue
         })
+        await recovery
         await queue.tick()
         expect(queue.waiting).toBe(size)
         const sql = statements.mock.calls.map(([query]) => query)

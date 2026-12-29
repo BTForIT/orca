@@ -44,6 +44,7 @@ it.each(['run', 'slow', 'hold'] as const)(
     store.updateSettings({ lowPriorityWork: mode })
     const { runtime, db, call, activeRunId } = createWorkerReleaseFixture(store)
     const queue = lowPriorityWork(store)
+    queue.start()
     const service = new AutomationService(store, {
       terminalLauncher: {
         available: () => true,
@@ -273,15 +274,24 @@ const launcher = {
   launch: async () => ({ workspaceId: 'r1::wt1', terminalSessionId: 'scheduled' })
 }
 
-it.each(['normal', 'low'] as const)(
-  'checks the current priority after a %s run waits in its lane',
-  async (priority) => {
+it.each([
+  ['normal', 'hold'],
+  ['low', 'hold'],
+  ['normal', 'slow'],
+  ['low', 'slow']
+] as const)(
+  'checks the current priority after a %s run waits in its lane and the mode changes to %s',
+  async (priority, mode) => {
     const { store, automation } = await storeWith({
       priority,
       missedRunGraceMinutes: 60,
       precheck: { command: 'exit 1', timeoutSeconds: 5 }
     })
-    const service = new AutomationService(store, { terminalLauncher: launcher })
+    const recovery = Promise.withResolvers<void>()
+    const service = new AutomationService(store, {
+      terminalLauncher: launcher,
+      recoverWorkers: () => recovery.promise
+    })
     const lane = Promise.withResolvers<void>()
     const held = service.runInAutomationLane(automation.id, () => lane.promise)
     const current = () => store.listAutomationRuns(automation.id)[0]
@@ -289,14 +299,15 @@ it.each(['normal', 'low'] as const)(
       vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
       service.start()
       await vi.waitFor(() => expect(current()?.status).toBe('pending'))
-      store.updateSettings({ lowPriorityWork: 'hold' })
+      store.updateSettings({ lowPriorityWork: mode })
+      lowPriorityWork(store).drain()
       store.updateAutomation(automation.id, { priority: 'low' })
       lane.resolve()
       await held
       await vi.waitFor(() =>
         expect(current()).toMatchObject({
           status: 'pending',
-          priorityWait: 'hold',
+          priorityWait: mode,
           precheckResult: null
         })
       )
@@ -306,6 +317,7 @@ it.each(['normal', 'low'] as const)(
       await vi.waitFor(() => expect(current()?.status).toBe('skipped_precheck'))
     } finally {
       lane.resolve()
+      recovery.resolve()
       service.stop()
     }
   }
@@ -453,6 +465,7 @@ it('counts a resumed automation before granting the next Slow place', async () =
   const queue = lowPriorityWork(store)
   try {
     store.updateSettings({ lowPriorityWork: 'slow' })
+    queue.start()
     const first = await service.runNow(automation.id)
     await vi.waitFor(() =>
       expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')

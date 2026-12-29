@@ -1,4 +1,4 @@
-import type { PriorityWorkerSnapshot } from '../../db/worker-dispatch/priority-worker-snapshot'
+import type { LowPriorityWork } from '../../../../automations/low-priority-work'
 import { listWorkerRestartOffers } from '../../db/worker-dispatch/worker-restart-resume'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type {
@@ -32,7 +32,7 @@ export type RestartWorkerStopReporterHost = {
   getRestartResume(): Pick<TerminalWorkerRestartResume, 'settleStartup' | 'isResumingThisStart'>
   getTurnStops(): Pick<TerminalWorkerTurnStops, 'reportRestingPane' | 'backgroundWaits'>
   reportUnconfirmedStart(dispatchId: string): Promise<void>
-  recoverPriorityWorkers?: (rows: PriorityWorkerSnapshot) => Promise<void>
+  priorityQueue?: LowPriorityWork
   notifyOffersChanged(): void
 }
 
@@ -111,7 +111,7 @@ export class RestartWorkerStopReporter {
         db,
         reportDeps: this.host.reportDeps,
         reportRestingPane: (paneKey) => this.host.getTurnStops().reportRestingPane(paneKey),
-        recoverPriorityWorkers: this.host.recoverPriorityWorkers,
+        priorityQueue: this.host.priorityQueue,
         reportUnconfirmedStart: (dispatchId) => this.host.reportUnconfirmedStart(dispatchId),
         armBackgroundWait: (dispatchId) =>
           this.host.getTurnStops().backgroundWaits.arm(

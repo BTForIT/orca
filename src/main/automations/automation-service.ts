@@ -50,7 +50,6 @@ import type { AutomationServiceOptions } from './automation-service-options'
 const DEFAULT_TICK_MS = 60 * 1000
 
 export class AutomationService {
-  private recovering = false
   private readonly lowJobs = new Set<string>()
   private readonly tickMs: number
   private timer: ReturnType<typeof setInterval> | null = null
@@ -103,9 +102,9 @@ export class AutomationService {
       return
     }
     this.stopped = false
-    const mode = this.store.getSettings?.().lowPriorityWork
-    this.recovering = mode === 'hold' || mode === 'slow'
+    const queue = lowPriorityWork(this.store)
     this.timer = setInterval(() => {
+      queue.retryRecovery()
       this.onTick?.()
       void this.evaluateDueRuns()
       void this.runTerminalRetention?.sweep()
@@ -116,12 +115,16 @@ export class AutomationService {
       const { status, lowPriority } = run
       if (holdsLowPrioritySlot({ kind: 'automation', status, lowPriority })) {
         this.lowJobs.add(run.id)
-        lowPriorityWork(this.store).track({ ...this.lowJob(run), start: () => {} })
+        queue.track({ ...this.lowJob(run), start: () => {} })
       }
     }
     // Settles unclaimed pending rows before catch-up could claim one again.
     this.completionWatcher?.reconcileRetainedRuns(reconciled)
     reportAutomationScheduleDrift(this.store.listAutomations())
+    queue.start(async () => {
+      this.reconcilePriority()
+      await this.opts.recoverWorkers?.()
+    })
     if (this.availableLauncher()) {
       void this.evaluateDueRuns()
     }
@@ -129,6 +132,9 @@ export class AutomationService {
 
   stop(): void {
     this.stopped = true
+    if (this.timer) {
+      lowPriorityWork(this.store).stop()
+    }
     this.dispatchGeneration += 1
     for (const id of this.lowJobs) {
       lowPriorityWork(this.store).forget(id)
@@ -273,18 +279,6 @@ export class AutomationService {
       const catchUp = this.restartCatchUp
       this.restartCatchUp = null
       const queue = lowPriorityWork(this.store)
-      if (this.recovering) {
-        this.recovering = false
-        void queue.restore(async () => {
-          this.reconcilePriority()
-          try {
-            await this.opts.recoverWorkers?.()
-          } catch (error) {
-            this.recovering = true
-            console.warn('[priority] Could not recover workers', error)
-          }
-        })
-      }
       await settleRestartCatchUp(catchUp, pass)
       await runDueAutomations(pass)
       if (!queue.idle) {

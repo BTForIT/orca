@@ -1,3 +1,6 @@
+import { AutomationService } from './automation-service'
+import { orchestrationReader } from '../runtime/orchestration/db/reader-worker/orchestration-reader-client'
+import { reportWorkerStopsAcrossRestart } from '../runtime/orchestration/workers/turn-stops/restart-worker-stop-report'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,6 +28,7 @@ it('normalizes item priority from hosts with and without the field', () => {
 it('preserves arrival order across kinds, skips held looks and releases a lost or waiting job', async () => {
   let mode: LowPriorityMode = 'run'
   const queue = new LowPriorityWork(() => mode)
+  queue.start()
   const started: string[] = []
   const ended = new Set<string>()
   const submit = (id: string, since: number) =>
@@ -168,7 +172,17 @@ async function workerHost() {
     }
     return result.dispatchId
   }
-  return { ...fixture, store, queue, submit }
+  const reconnect = () =>
+    reportWorkerStopsAcrossRestart({
+      db,
+      chats: null,
+      reportDeps: { getDb: () => db, isWaitingForMail: () => false, notify: () => {} },
+      reportRestingPane: async () => {},
+      reportUnconfirmedStart: (id) =>
+        fixture.runtime.parts.workers.reportUnconfirmedWorkerStart(id),
+      priorityQueue: queue
+    })
+  return { ...fixture, store, queue, submit, reconnect }
 }
 
 it('inherits the item on retry and rechecks a transient promotion before claiming', async () => {
@@ -212,6 +226,7 @@ it('keeps an attaching agent in Slow across restart until its brief settles', as
     queue.forget(id)
     store.updateSettings({ lowPriorityWork: 'slow' })
     await recoverPriorityWorkers(runtime)
+    queue.start()
     await queue.tick()
     const next = await submit()
     expect(db.workerDispatches.getWorkerDispatch(next)?.stage).toBe('waiting_priority')
@@ -311,6 +326,7 @@ it.each([
     queue.forget(id)
     store.updateSettings({ lowPriorityWork: 'slow' })
     await recoverPriorityWorkers(runtime)
+    queue.start()
     await queue.tick()
     expect(queue.has(id)).toBe(true)
     const next = await submit()
@@ -487,6 +503,7 @@ it.each(['answer first', 'admit during wait', 'restart waiting'] as const)(
     const { runtime, db, queue, submit, store } = await workerHost()
     try {
       store.updateSettings({ lowPriorityWork: 'slow' })
+      queue.start()
       const first = await submit()
       const taskId = db.dispatches.getDispatchContextById(first)!.task_id
       const run = db.runs.getRun(db.dispatches.getDispatchContextById(first)!.run_id)!
@@ -540,3 +557,184 @@ it.each(['answer first', 'admit during wait', 'restart waiting'] as const)(
     }
   }
 )
+
+const terminalLauncher = {
+  available: () => true,
+  launch: async () => ({ workspaceId: 'r1::wt1', terminalSessionId: 'scheduled' })
+}
+
+it.each(['timeout', 'queue full'])(
+  'reports an ordinary restart in Run despite a reader %s',
+  async (failure) => {
+    const { runtime, db, queue, submit, store, reconnect } = await workerHost()
+    const service = new AutomationService(store, {
+      terminalLauncher,
+      tickMs: 50,
+      recoverWorkers: () => recoverPriorityWorkers(runtime)
+    })
+    try {
+      const interrupted = await submit()
+      const held = await submit()
+      queue.forget(interrupted)
+      queue.forget(held)
+      queue.stop()
+      db.db
+        .prepare(
+          "UPDATE worker_dispatches SET stage='worktree_creating',runtime_epoch='old',start_options='{}' WHERE dispatch_id=?"
+        )
+        .run(interrupted)
+      store.updateSettings({ lowPriorityWork: 'run' })
+      service.start()
+      vi.spyOn(orchestrationReader(), 'read').mockRejectedValueOnce(new Error(failure))
+      await reconnect()
+      const mail = () => db.db.prepare('SELECT body FROM messages').all()
+      expect(mail()).toHaveLength(1)
+      expect(db.workerDispatches.getWorkerDispatch(interrupted)?.state).toBe('failed')
+      await vi.waitFor(() =>
+        expect(db.workerDispatches.getWorkerDispatch(held)?.state).toBe('ready')
+      )
+      expect(mail()).toHaveLength(1)
+    } finally {
+      service.stop()
+      db.close()
+    }
+  }
+)
+
+it('keeps a queued schedule behind a surviving worker through a failed first Slow read', async () => {
+  const { runtime, db, queue, submit, store } = await workerHost()
+  const automation = store.listAutomations()[0]
+  store.updateAutomation(automation.id, { priority: 'low', missedRunGraceMinutes: 60 })
+  const before = new AutomationService(store, { terminalLauncher })
+  const retry = Promise.withResolvers<void>()
+  const read = vi
+    .fn(async () => {
+      await retry.promise
+      await recoverPriorityWorkers(runtime)
+    })
+    .mockRejectedValueOnce(new Error('reader unavailable'))
+  const after = new AutomationService(store, { terminalLauncher, tickMs: 50, recoverWorkers: read })
+  try {
+    store.updateSettings({ lowPriorityWork: 'run' })
+    const first = await submit()
+    const taskId = db.dispatches.getDispatchContextById(first)!.task_id
+    store.updateSettings({ lowPriorityWork: 'slow' })
+    vi.setSystemTime(new Date('2026-11-30T10:25:00Z'))
+    before.start()
+    await vi.waitFor(() => expect(queue.waiting).toBe(1))
+    before.stop()
+    queue.forget(first)
+    after.start()
+    await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1))
+    const scheduled = () => store.listAutomationRuns(automation.id)[0]
+    expect(scheduled()).toMatchObject({ status: 'pending', priorityWait: 'slow' })
+    retry.resolve()
+    await vi.waitFor(() => expect(queue.has(first)).toBe(true))
+    expect(scheduled()?.status).toBe('pending')
+    db.workerReports.settleWorkerReport({
+      taskId,
+      dispatchId: first,
+      outcome: 'succeeded',
+      result: 'Done'
+    })
+    await vi.waitFor(() => expect(scheduled()?.status).toBe('dispatched'))
+    expect(store.listAutomationRuns(automation.id)).toHaveLength(1)
+  } finally {
+    retry.resolve()
+    before.stop()
+    after.stop()
+    db.close()
+  }
+})
+
+it.each(['before', 'after'])(
+  'checks survivors when switching to Slow %s reconnect finishes',
+  async (order) => {
+    const { runtime, db, queue, submit, store, reconnect } = await workerHost()
+    const barrier = Promise.withResolvers<void>()
+    const read = vi.fn(async () => {
+      await barrier.promise
+      await recoverPriorityWorkers(runtime)
+    })
+    const service = new AutomationService(store, { terminalLauncher, recoverWorkers: read })
+    try {
+      store.updateSettings({ lowPriorityWork: 'run' })
+      const first = await submit()
+      queue.forget(first)
+      service.start()
+      await service.runInAutomationLane(store.listAutomations()[0].id, async () => {})
+      if (order === 'after') {
+        await reconnect()
+      }
+      expect(queue.has(first)).toBe(false)
+      expect(read.mock.calls).toHaveLength(0)
+      store.updateSettings({ lowPriorityWork: 'slow' })
+      queue.drain()
+      if (order === 'before') {
+        await reconnect()
+      }
+      const second = await submit()
+      expect(db.workerDispatches.getWorkerDispatch(second)?.stage).toBe('waiting_priority')
+      barrier.resolve()
+      await vi.waitFor(() => expect(queue.has(first)).toBe(true))
+      await queue.tick()
+      expect(db.workerDispatches.getWorkerDispatch(second)?.stage).toBe('waiting_priority')
+    } finally {
+      barrier.resolve()
+      service.stop()
+      db.close()
+    }
+  }
+)
+
+it('keeps answers, ordinary work and owner runs moving while Slow reads keep failing', async () => {
+  const { db, queue, submit, store } = await workerHost()
+  const read = vi.fn(async () => {
+    throw new Error('reader busy')
+  })
+  const service = new AutomationService(store, {
+    terminalLauncher,
+    tickMs: 50,
+    recoverWorkers: read
+  })
+  try {
+    store.updateSettings({ lowPriorityWork: 'slow' })
+    service.start()
+    await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1))
+    const normal = await submit({ priority: 'normal' })
+    const low = await submit()
+    const run = db.runs.getRun(db.dispatches.getDispatchContextById(normal)!.run_id)!
+    const { question } = db.questions.createQuestion({
+      runId: run.id,
+      dispatchId: normal,
+      askerHandle: 'term_worker',
+      question: 'Continue?'
+    })
+    db.questions.answerQuestion({
+      runId: run.id,
+      messageId: question.message_id,
+      body: 'Yes',
+      consumerGeneration: run.consumer_generation
+    })
+    const automation = store.listAutomations()[0]
+    store.updateAutomation(automation.id, { priority: 'low' })
+    await service.runNow(automation.id)
+    await vi.waitFor(() =>
+      expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')
+    )
+    expect(db.workerDispatches.getWorkerDispatch(normal)?.state).toBe('ready')
+    expect(db.workerDispatches.getWorkerDispatch(low)?.stage).toBe('waiting_priority')
+    db.workerReports.settleWorkerReport({
+      taskId: db.dispatches.getDispatchContextById(normal)!.task_id,
+      dispatchId: normal,
+      outcome: 'succeeded',
+      result: 'Done'
+    })
+    store.updateSettings({ lowPriorityWork: 'run' })
+    queue.drain()
+    await vi.waitFor(() => expect(db.workerDispatches.getWorkerDispatch(low)?.state).toBe('ready'))
+  } finally {
+    service.stop()
+    db.close()
+  }
+})

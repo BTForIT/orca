@@ -1,3 +1,4 @@
+import { lowPriorityWork } from '../../../automations/low-priority-work'
 import { LOCAL_EXECUTION_HOST_ID } from '#shared/execution-host/execution-host'
 import { TerminalOrphanAdoption } from '../../terminal/adoption/terminal-orphan-adoption'
 import { SshRelayRecovery } from '../../workspaces/ssh-relay-recovery'
@@ -214,13 +215,7 @@ function createStopReports(
     getDb: () => orchestration.getExistingOrchestrationDb(),
     getRestartResume: () => restartResume,
     getTurnStops: () => workers.terminalWorkerTurnStops,
-    recoverPriorityWorkers: async (rows) => {
-      if ((host.store?.getSettings().lowPriorityWork ?? 'run') === 'run') {
-        const { recoverPriorityWorkers } =
-          await import('../../rpc/methods/orchestration/worker/start/priority-worker-start')
-        await recoverPriorityWorkers(host.service, rows)
-      }
-    },
+    priorityQueue: host.store ? lowPriorityWork(host.store) : undefined,
     reportUnconfirmedStart: (dispatchId) => workers.reportUnconfirmedWorkerStart(dispatchId),
     notifyOffersChanged: () => window.notifier?.restartOffersChanged?.()
   })
