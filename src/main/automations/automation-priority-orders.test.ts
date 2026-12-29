@@ -8,6 +8,12 @@ import {
   listAutomationRuns,
   type AutomationRunOperations
 } from '../persistence/scheduling-automations/automation-run-operations'
+import {
+  getAutomationScheduleSpreadMs,
+  getLatestAutomationOccurrence,
+  advanceAutomationNextRun
+} from '../persistence/scheduling-automations/automation-schedule-operations'
+import type { Automation } from '#shared/automations/automation-definition'
 import { AutomationService } from './automation-service'
 import { lowPriorityWork } from './low-priority-work'
 import * as checks from './dispatch/precheck-runner'
@@ -40,8 +46,8 @@ const steps = [
   'finish',
   'holdOnSave'
 ] as const
-type Step = (typeof steps)[number]
-const interval = 300_000
+type Step = (typeof steps)[number] | 'beforeSpread' | 'wakeAndRun' | 'afterSpread'
+const hour = 3_600_000
 const epoch = Date.UTC(2026, 0, 1)
 
 function* orders(): Generator<Step[]> {
@@ -87,7 +93,10 @@ function* orders(): Generator<Step[]> {
   }
 }
 
-async function replay(order: Step[], bypass = false) {
+async function replay(order: Step[], bypass = false, hourly = false) {
+  const interval = hourly ? hour : 300_000
+  const spread = hourly ? 47_490 : 0
+  const slotAt = () => epoch + Math.floor((Date.now() - epoch) / interval) * interval
   vi.setSystemTime(epoch)
   const state = getDefaultPersistedState('')
   state.automations = [
@@ -108,19 +117,35 @@ async function replay(order: Step[], bypass = false) {
       reuseSession: false,
       timezone: 'UTC',
       timezoneExplicit: true,
-      rrule: '*/5 * * * *',
+      rrule: hourly ? '0 * * * *' : '*/5 * * * *',
       dtstart: epoch,
       enabled: true,
       nextRunAt: epoch + interval,
       missedRunPolicy: 'run_once_within_grace',
-      missedRunGraceMinutes: 60,
+      missedRunGraceMinutes: hourly ? 10 : 60,
       createdAt: epoch,
       updatedAt: epoch
     }
   ]
+  const capture = () =>
+    structuredClone({
+      at: Date.now(),
+      mode: state.settings.lowPriorityWork,
+      definition: schedule(),
+      runs: rows(),
+      starts,
+      worker
+    })
+  const writes: ReturnType<typeof capture>[] = []
+  const protectedAtCreation = new Set<string>()
+  let restoring = false
   const operations: AutomationRunOperations = {
     state,
-    flush: () => {},
+    flush: () => {
+      if (!restoring && !bypass) {
+        writes.push(capture())
+      }
+    },
     recordManualRun: () => {},
     getWorkspaceDisplayName: () => null
   }
@@ -158,7 +183,17 @@ async function replay(order: Step[], bypass = false) {
   const parts = {
     createAutomationRun(...args: Parameters<Store['parts']['automations']['createAutomationRun']>) {
       args[4] = String(++serial)
-      return createAutomationRun(operations, ...args)
+      const created = createAutomationRun(operations, ...args)
+      if (
+        !restoring &&
+        !args[0].historyOnly &&
+        created.lowPriority &&
+        !created.ownerRun &&
+        state.settings.lowPriorityWork !== 'run'
+      ) {
+        protectedAtCreation.add(created.id)
+      }
+      return created
     },
     updateAutomationRun(result: Parameters<typeof updateAutomationRun>[1]) {
       const row = rows().find((r) => r.id === result.runId)
@@ -176,13 +211,12 @@ async function replay(order: Step[], bypass = false) {
       }
       return updateAutomationRun(operations, result)
     },
-    getAutomationScheduleSpreadMs: () => 0,
-    getLatestAutomationOccurrence: () =>
-      epoch + Math.floor((Date.now() - epoch) / interval) * interval,
-    advanceAutomationNextRun: () => {
-      schedule().nextRunAt = parts.getLatestAutomationOccurrence() + interval
-      return schedule()
-    },
+    getAutomationScheduleSpreadMs: (a: Automation, at: number) =>
+      getAutomationScheduleSpreadMs(a, 'runtime', at),
+    getLatestAutomationOccurrence: (a: Automation, at: number) =>
+      getLatestAutomationOccurrence(a, 'runtime', at),
+    advanceAutomationNextRun: (id: string, now: number) =>
+      advanceAutomationNextRun(state, operations.flush, id, 'runtime', now),
     recordRepeatedAutomationSkip: () => null
   }
   function watchWorker() {
@@ -249,9 +283,25 @@ async function replay(order: Step[], bypass = false) {
     unblock(true)
     await service.runInAutomationLane('schedule', async () => {})
   }
+  function restart() {
+    for (const row of rows()) {
+      if (row.status === 'pending' && !row.priorityWait) {
+        interrupted.add(row.id)
+      }
+      if (row.status === 'dispatching' || (row.status === 'pending' && row.trigger === 'manual')) {
+        parts.updateAutomationRun({
+          runId: row.id,
+          status: 'dispatch_failed',
+          error: 'Interrupted'
+        })
+      }
+    }
+    boot()
+  }
   async function tick() {
-    const slot = parts.getLatestAutomationOccurrence()
-    const expected = awake && schedule().enabled && schedule().nextRunAt <= Date.now()
+    const slot = slotAt()
+    const expected =
+      awake && schedule().enabled && slot > epoch && Date.now() >= slot + spread && !due.has(slot)
     const prior = rows().find((r) => r.trigger === 'scheduled' && r.priorityWait)
     await vi.advanceTimersByTimeAsync(1)
     if (expected) {
@@ -272,6 +322,9 @@ async function replay(order: Step[], bypass = false) {
           violations.push('priority delayed exempt work')
         }
       }
+    }
+    if (waiting.some((row) => row.ownerRun)) {
+      throw new Error('owner run saved with wait')
     }
     if (waiting.length > 1) {
       throw new Error('duplicate scheduled waits')
@@ -316,7 +369,17 @@ async function replay(order: Step[], bypass = false) {
           mode(step)
           break
         case 'due':
-          vi.setSystemTime(parts.getLatestAutomationOccurrence() + interval)
+          vi.setSystemTime(slotAt() + interval + (hourly ? 60_000 : 0))
+          break
+        case 'beforeSpread':
+          vi.setSystemTime(slotAt() + hour + 10_000)
+          break
+        case 'wakeAndRun':
+          awake = true
+          mode('run')
+          break
+        case 'afterSpread':
+          vi.setSystemTime(slotAt() + 70_000)
           break
         case 'holdOnSave':
           holdOnSave = true
@@ -338,22 +401,7 @@ async function replay(order: Step[], bypass = false) {
           break
         case 'restart':
           await stop()
-          for (const row of rows()) {
-            if (row.status === 'pending' && !row.priorityWait) {
-              interrupted.add(row.id)
-            }
-            if (
-              row.status === 'dispatching' ||
-              (row.status === 'pending' && row.trigger === 'manual')
-            ) {
-              parts.updateAutomationRun({
-                runId: row.id,
-                status: 'dispatch_failed',
-                error: 'Interrupted'
-              })
-            }
-          }
-          boot()
+          restart()
           break
         case 'owner':
           await service.runNow('schedule')
@@ -463,7 +511,40 @@ async function replay(order: Step[], bypass = false) {
         throw new Error('late queue write reopened a run')
       }
     }
-    return { starts, rows: rows() }
+    const result = { starts: [...starts], rows: rows(), schedule: schedule() }
+    restoring = true
+    for (const [index, write] of writes.entries()) {
+      await stop()
+      state.automations = [write.definition]
+      state.automationRuns = write.runs
+      state.settings.lowPriorityWork = write.mode
+      starts.splice(0, starts.length, ...write.starts)
+      Object.assign(worker, write.worker)
+      const pending = rows().find(
+        (r) =>
+          r.trigger === 'scheduled' &&
+          r.status === 'pending' &&
+          (r.priorityWait || protectedAtCreation.has(r.id))
+      )
+      const held = pending && schedule().enabled
+      vi.setSystemTime(hourly && held ? write.at + 29 * 60_000 : write.at)
+      restart()
+      await vi.advanceTimersByTimeAsync(1)
+      mode('run')
+      await vi.advanceTimersByTimeAsync(2)
+      if (held && !starts.includes(pending.id)) {
+        throw new Error(`write ${index + 1} lost held run ${pending.id} at restart`)
+      }
+      if (
+        queue.waiting ||
+        new Set(starts).size !== starts.length ||
+        violations.length ||
+        rows().some((row) => row.priorityWait && schedule().enabled)
+      ) {
+        throw new Error(`write ${index + 1} stranded or repeated a launch ${violations.join(', ')}`)
+      }
+    }
+    return result
   } finally {
     await stop()
     precheck.mockRestore()
@@ -475,14 +556,25 @@ it('preserves occurrences and capacity across scheduler and restart orderings', 
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   try {
     const errors = new Map<string, string>()
-    for (const order of orders()) {
+    const wakes: Step[][] = []
+    for (const mode of ['hold', 'run'] as const) {
+      for (const release of [['wakeAndRun'], ['wake', 'run']] as const) {
+        wakes.push([mode, 'due', 'sleep', 'due', 'beforeSpread', ...release, 'afterSpread'])
+      }
+    }
+    wakes.push(['hold', 'due', 'run'])
+    for (const mode of ['hold', 'slow'] as const) {
+      wakes.push([mode, 'worker', 'due', 'finish', 'run'])
+    }
+    for (const order of [...wakes, ...orders()]) {
       try {
-        const result = await replay(order)
+        const hourly = wakes.includes(order)
+        const result = await replay(order, false, hourly)
         if (!order.some((s) => s === 'hold' || s === 'slow' || s === 'holdOnSave')) {
-          expect(result).toEqual(await replay(order, true))
+          expect(result).toEqual(await replay(order, true, hourly))
         }
       } catch (error) {
-        const message = String(error) + (order.includes('restart') ? ' (restart)' : '')
+        const message = String(error) + (order.includes('wakeAndRun') ? ' (release first)' : '')
         if (!errors.has(message)) {
           errors.set(message, order.join(' → '))
         }

@@ -134,7 +134,11 @@ export async function recordRefusedAutomationRun(input: {
   const target = resolveAutomationRunTarget(input.store, input.automation, {
     allowRemoteHostScheduling: input.allowRemoteHostScheduling
   })
-  const run = await input.runs.createRun(input.automation, Date.now(), 'manual')
+  const run = await input.runs.createRun(
+    { ...input.automation, historyOnly: true },
+    Date.now(),
+    'manual'
+  )
   const failure = target.ok ? automationRunFailure('noRunnableHost') : targetFailure(target)
   await input.runs.updateRun({
     runId: run.id,
@@ -159,7 +163,7 @@ export async function recordUnevaluableAutomation(input: {
       return
     }
     console.error('[automations] failed to evaluate automation:', automation.id, input.error)
-    const run = await input.runs.createRun(automation, scheduledFor)
+    const run = await input.runs.createRun({ ...automation, historyOnly: true }, scheduledFor)
     if (run.status !== 'pending') {
       return
     }
@@ -211,7 +215,7 @@ export async function recordMissedRun(input: {
     return repeated
   }
   const missed = await runs.createRun(
-    automation,
+    { ...automation, historyOnly: true },
     scheduledFor,
     event ? 'event' : 'scheduled',
     event

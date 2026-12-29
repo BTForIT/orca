@@ -12,6 +12,7 @@ import { scheduledStartRetryDue } from '../../shared/automations/scheduling/auto
 import { AutomationDispatchCancelledError } from './dispatch/automation-dispatch-cancelled-error'
 import { recordUnevaluableAutomation } from './dispatch/dispatch-refusal'
 import {
+  latestScheduledOccurrence,
   retryScheduledStart,
   runScheduledOccurrence,
   type AutomationTriggerRunContext
@@ -55,7 +56,7 @@ export async function runDueAutomations(input: {
       ctx.store.parts.automations.getAutomationScheduleSpreadMs(automation, occurrence)
     )
     if (!automation.once && runs.some((run) => run.trigger === 'scheduled' && run.priorityWait)) {
-      if (due) {
+      if (due && latestScheduledOccurrence(ctx.store, automation, now)?.ready !== false) {
         await ctx.runs.advanceNextRun(automation.id, now)
       }
       continue

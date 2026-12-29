@@ -1,4 +1,4 @@
-import { automationIsDue } from '../automation-due-runs'
+import { latestScheduledOccurrence } from '../automation-trigger-runs'
 import { lowPriorityWork } from '../low-priority-work'
 import { botAutomationPrecheckEnv, type BotPrecheckHomeOf } from './bot-automation-precheck-env'
 import { failedPrecheckResult, runAutomationPrecheck } from './precheck-runner'
@@ -192,13 +192,11 @@ export async function requestAutomationDispatch(
   // Release can beat the first due pass after wake. Fold overdue slots into this claim.
   if (run.priorityWait && run.trigger === 'scheduled' && !automation.once) {
     const now = Date.now()
-    const schedules = ctx.store.parts.automations
     if (
-      automationIsDue(automation, now, (at) =>
-        schedules.getAutomationScheduleSpreadMs(automation, at)
-      )
+      automation.nextRunAt <= now &&
+      latestScheduledOccurrence(ctx.store, automation, now)?.ready !== false
     ) {
-      schedules.advanceAutomationNextRun(automation.id, now)
+      ctx.store.parts.automations.advanceAutomationNextRun(automation.id, now)
     }
   }
   await ctx.runs.updateRun({

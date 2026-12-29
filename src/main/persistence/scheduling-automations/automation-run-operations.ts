@@ -106,7 +106,7 @@ export function listAutomationRunsPage(
 
 export function createAutomationRun(
   operations: AutomationRunOperations,
-  automation: Automation,
+  automation: Automation & { historyOnly?: true },
   scheduledFor: number,
   trigger: AutomationRunTrigger = 'scheduled',
   event?: AutomationRunEvent,
@@ -150,6 +150,8 @@ export function createAutomationRun(
   const runNumber = nextAutomationRunNumber(
     (operations.state.automationRuns ?? []).filter((run) => run.automationId === automation.id)
   )
+  const mode = operations.state.settings?.lowPriorityWork
+  const waiting = !ownerRun && !automation.historyOnly && (mode === 'hold' || mode === 'slow')
   const run: AutomationRun = {
     id,
     automationId: automation.id,
@@ -162,7 +164,11 @@ export function createAutomationRun(
     ...(rerun ? { rerun } : {}),
     status: 'pending',
     ...(automation.priority === 'low'
-      ? { lowPriority: true, ...(ownerRun ? { ownerRun: true as const } : {}) }
+      ? {
+          lowPriority: true,
+          ...(ownerRun ? { ownerRun: true as const } : {}),
+          ...(waiting ? { priorityWait: mode } : {})
+        }
       : {}),
     trigger,
     workspaceId: automation.workspaceId,
