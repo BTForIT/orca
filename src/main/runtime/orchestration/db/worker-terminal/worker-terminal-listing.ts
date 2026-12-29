@@ -1,4 +1,3 @@
-import { recoverablePlacement } from '../worker-dispatch/worker-awaiting-agent-stage'
 import { OrchestrationStore } from '../orchestration-store'
 import type { DispatchStatus } from '../orchestration-records'
 import type { WorkerAutoCloseState } from '../../../../../shared/orchestration/workers/worker-auto-close'
@@ -267,16 +266,7 @@ export function listWorkerTerminalResources(
       workerStage: row.worker_stage,
       ...(params.lowPrioritySince
         ? {
-            priorityOptions:
-              row.priority_options &&
-              recoverablePlacement({
-                state: 'starting',
-                stage: row.worker_stage ?? '',
-                agent_terminal_handle: null,
-                start_options: row.priority_options
-              })
-                ? row.priority_options
-                : undefined,
+            priorityOptions: row.priority_options ?? undefined,
             priorityPresence: row.priority_presence,
             priorityFence: row.priority_fence,
             priorityStale: Boolean(row.priority_stale),

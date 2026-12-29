@@ -1,13 +1,24 @@
+import { recoverablePlacement } from './worker-awaiting-agent-stage'
 import { jobActivity } from '../../../../automations/job-admission'
 import type { WorkerTerminalListRow } from '../worker-terminal/worker-terminal-list-page-read'
 import type { OrchestrationDb } from '../orchestration-db'
 import { orchestrationReader } from '../reader-worker/orchestration-reader-client'
 
-function activity(row: WorkerTerminalListRow): boolean | 'suspended' {
-  if (row.priorityOptions && row.workerStage === 'waiting_priority') {
-    return true
+function snapshot(row: WorkerTerminalListRow) {
+  const priorityOptions =
+    row.priorityOptions &&
+    recoverablePlacement({
+      state: 'starting',
+      stage: row.workerStage ?? '',
+      agent_terminal_handle: null,
+      start_options: row.priorityOptions
+    })
+      ? row.priorityOptions
+      : undefined
+  if (priorityOptions && row.workerStage === 'waiting_priority') {
+    return { ...row, priorityOptions, activity: true as const }
   }
-  return jobActivity({
+  const activity = jobActivity({
     waitingForPerson: row.pendingApproval || row.pendingInput,
     stale: row.priorityStale,
     kind: 'worker',
@@ -17,6 +28,7 @@ function activity(row: WorkerTerminalListRow): boolean | 'suspended' {
     presence: row.priorityPresence,
     fence: row.priorityFence
   })
+  return { ...row, priorityOptions, activity }
 }
 
 export async function activeLowWorkers(db: OrchestrationDb) {
@@ -27,10 +39,6 @@ export async function activeLowWorkers(db: OrchestrationDb) {
   if (page.kind === 'error') {
     throw new Error(page.message)
   }
-  return new Map(
-    (page.kind === 'ok' ? page.rows : []).map((row) => [
-      row.dispatchId,
-      { ...row, activity: activity(row) }
-    ])
-  )
+  const rows = page.kind === 'ok' ? page.rows : []
+  return new Map(rows.map((row) => [row.dispatchId, snapshot(row)]))
 }
