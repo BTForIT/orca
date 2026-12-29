@@ -212,7 +212,7 @@ export const AUTOMATION_METHODS = [
             params.id,
             mutationOwner(params.id, params.expectedOwner, context),
             caller ? { sessionId: caller } : undefined,
-            await ownerRun(context)
+            !caller && (await ownerRun(context))
           )
         }
       })

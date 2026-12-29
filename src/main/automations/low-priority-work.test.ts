@@ -1,3 +1,4 @@
+import { OrchestrationRequestEvidence } from '../../cli/orchestration/identity/orchestration-compatibility-envelope'
 import { BotLookAroundRunner } from '../bots/look-around/bot-look-around-runner'
 import { BotLookAroundStore } from '../bots/look-around/bot-look-around-store'
 import { upNextState } from '../bots/look-around/bot-look-around-up-next'
@@ -323,26 +324,57 @@ it.each([
   }
 )
 
-it('admits a local owner shell during Hold without recording chat attribution', async () => {
-  const { store, automation } = await storeWith({ priority: 'low' })
-  store.updateSettings({ lowPriorityWork: 'hold' })
-  const { runtime, db } = createWorkerReleaseFixture(store)
-  const service = new AutomationService(store, { terminalLauncher: launcher })
-  runtime.setAutomationService(service)
-  try {
-    const method = eraseRpcMethods(AUTOMATION_METHODS).find((m) => m.name === 'automation.runNow')
-    if (!method || isStreamingMethod(method)) {
-      throw new Error('Missing Run now')
+it.each(['hold', 'slow'] as const)(
+  'reserves the local shell exemption for the owner during %s',
+  async (mode) => {
+    const { store, automation } = await storeWith({ priority: 'low' })
+    const { runtime, db } = createWorkerReleaseFixture(store)
+    const service = new AutomationService(store, { terminalLauncher: launcher })
+    runtime.setAutomationService(service)
+    const session = '55555555-5555-4555-8555-555555555555'
+    const chat = new OrchestrationRequestEvidence({ ORCA_AGENT_SESSION_ID: session })
+    const shell = new OrchestrationRequestEvidence({})
+    const request = { remote: false, mutation: true, requestId: undefined }
+    const latest = () => store.listAutomationRuns(automation.id)[0]
+    try {
+      const source = await service.runNow(automation.id)
+      await vi.waitFor(() => expect(latest().status).toBe('dispatched'))
+      await service.markDispatchResult({ runId: source.id, status: 'completed' })
+      store.updateSettings({ lowPriorityWork: mode })
+      const queue = lowPriorityWork(store)
+      queue.start()
+      queue.track({ id: 'worker', since: 1, active: () => true, start: () => {} })
+      for (const name of ['automation.runNow', 'automation.rerun']) {
+        const method = eraseRpcMethods(AUTOMATION_METHODS).find((m) => m.name === name)
+        if (!method || isStreamingMethod(method)) {
+          throw new Error('Missing manual launch')
+        }
+        const run = async (cli?: OrchestrationRequestEvidence) => {
+          vi.setSystemTime(Date.now() + 1000)
+          await method.handler(
+            name === 'automation.runNow'
+              ? { id: automation.id, callerSessionId: cli ? undefined : session }
+              : { automationId: automation.id, runId: source.id },
+            { runtime, caller: { kind: 'local-cli' }, ...cli?.envelopeFor(name, request) }
+          )
+        }
+        await run(shell)
+        await vi.waitFor(() => expect(latest().status).toBe('dispatched'))
+        await service.markDispatchResult({ runId: latest().id, status: 'completed' })
+        await run(chat)
+        expect(latest()).toMatchObject({ status: 'pending', priorityWait: mode })
+        if (name === 'automation.runNow') {
+          // Older clients only sent the chat in the parameters.
+          await run()
+          expect(latest()).toMatchObject({ status: 'pending', priorityWait: mode })
+        }
+      }
+    } finally {
+      service.stop()
+      db.close()
     }
-    await method.handler({ id: automation.id }, { runtime, caller: { kind: 'local-cli' } })
-    await vi.waitFor(() =>
-      expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('dispatched')
-    )
-  } finally {
-    service.stop()
-    db.close()
   }
-})
+)
 
 it.each(['automation.runNow', 'automation.rerun'])(
   'does not give a paired agent the owner exemption for %s',
