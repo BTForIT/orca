@@ -1,5 +1,6 @@
+import { lowPriorityWork } from '../../../../automations/low-priority-work'
 import { BOT_WORK_DEFAULTS_REFUSAL } from '#shared/bots/settings/bot-work-choices'
-import { ownersRequestOnly } from '../bots/access/owner-turn'
+import { fromOwnersTerminal, ownersRequestOnly } from '../bots/access/owner-turn'
 import { normalizeJiraQuickFilterState } from '../../../../../shared/jira/jira-quick-filters'
 import { JiraQuickFilterStateParam } from '../../../../../shared/rpc-contract/jira/jira-quick-filter-params'
 import {
@@ -144,6 +145,7 @@ export const CLIENT_UI_METHODS = [
     params: null,
     handler: (_params, context) => ({
       settings: projectSettingsForCaller(context.runtime.getClientSettings(), context),
+      lowPriorityWaiting: lowPriorityWork(context.runtime.requireStore()).waiting,
       ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
     })
   }),
@@ -155,6 +157,18 @@ export const CLIENT_UI_METHODS = [
     params: SettingsUpdate,
     handler: async (params, context) => {
       const { runtime, clientKind, caller, plugin } = context
+      if (
+        params.lowPriorityWork !== undefined &&
+        (plugin ||
+          clientKind === 'mobile' ||
+          (caller?.kind !== 'desktop' &&
+            !isPairedDesktopPerson(context) &&
+            !(await fromOwnersTerminal(context))))
+      ) {
+        throw new InvalidArgumentError(
+          'Only the owner can change low-priority work in Settings or from a terminal outside a bot chat.'
+        )
+      }
       // A person at a paired desktop app: never the orca CLI (this host's or a pairing's), a phone or a browser.
       if (
         (PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS.some((key) => params[key] !== undefined) ||
@@ -185,11 +199,12 @@ export const CLIENT_UI_METHODS = [
       if (params.botsEnabled !== undefined) {
         assertTeamAllowsBots()
       }
+      const updated = await runtime.parts.commands.clientSettings.update(params)
+      if (params.lowPriorityWork !== undefined) {
+        lowPriorityWork(runtime.requireStore()).drain()
+      }
       return {
-        settings: projectSettingsForCaller(
-          await runtime.parts.commands.clientSettings.update(params),
-          context
-        ),
+        settings: projectSettingsForCaller(updated, context),
         ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
       }
     }

@@ -185,6 +185,20 @@ async function withPairedServer(test: (paired: PairedServer) => Promise<void>): 
   }
 }
 
+it.each(['low', 'high'])(
+  'refuses %s priority on an older worker destination before reserving a task',
+  async (priority) => {
+    await withPairedServer(async ({ home, server, startOnServer }) => {
+      await expect(
+        startOnServer({ spec: 'review', agent: 'codex', priority }, 'older-peer')
+      ).rejects.toThrow(/priority/i)
+      for (const { db } of [home, server]) {
+        expect(db.db.prepare('SELECT id FROM dispatch_contexts').all()).toEqual([])
+      }
+    })
+  }
+)
+
 function lastServerStartPayload(home: WorkerReleaseFixture): unknown {
   return vi
     .mocked(home.runtime.parts.orchestration.callOrchestrationWorkerServer)

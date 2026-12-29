@@ -11,6 +11,9 @@ function refusalCode(error: unknown): string {
 }
 
 function lookNowRefusalText(code: string): string {
+  if (code.includes('look_now_held')) {
+    return translate('bots.upNext.lookNowHeld', 'Low-priority work is on hold.')
+  }
   if (code.includes('look_now_running')) {
     return translate('bots.upNext.lookNowRunning', 'Already looking around.')
   }
@@ -48,7 +51,18 @@ export async function dismissSuggestion(bot: Bot, suggestionId: string): Promise
 /** False when the host would not start one; it says why. */
 export async function lookNow(bot: Bot): Promise<boolean> {
   try {
-    await callBotRpc(bot, 'bots.lookAround.lookNow', { botId: bot.id })
+    const result = await callBotRpc<{ queued?: boolean }>(bot, 'bots.lookAround.lookNow', {
+      botId: bot.id
+    })
+    if (result.queued) {
+      toast.message(
+        translate(
+          'auto.components.automations.priority.slow',
+          'Waiting · Earlier low-priority work'
+        )
+      )
+      return false
+    }
     return true
   } catch (error) {
     toast.message(lookNowRefusalText(refusalCode(error)))

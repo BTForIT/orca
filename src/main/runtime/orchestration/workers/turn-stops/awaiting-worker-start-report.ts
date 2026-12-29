@@ -9,7 +9,10 @@ import {
   chatStartBeforeBrief,
   settleRestartCutWorkerStart
 } from '../../db/worker-dispatch/restart-cut-worker-start'
-import { isWorkerAwaitingAgent } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
+import {
+  isWorkerAwaitingAgent,
+  recoverablePlacement
+} from '../../db/worker-dispatch/worker-awaiting-agent-stage'
 import { reportFailedWorkerStart } from './failed-worker-start-report'
 import { isStructuredWorkerHandle } from '../../../../../shared/orchestration/workers/structured-worker-handle'
 import {
@@ -134,6 +137,9 @@ export function settleRestartCutStart(
 ): WorkerDispatchRow | undefined {
   const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
   const runtimeId = runtime.getRuntimeId()
+  if (recoverablePlacement(worker)) {
+    return worker
+  }
   const cut = worker?.state === 'starting' && worker.runtime_epoch !== runtimeId
   // Older writers could submit while still at authority_attached.
   const chatBeforeBrief = cut && chatStartBeforeBrief(worker)

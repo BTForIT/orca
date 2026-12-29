@@ -131,6 +131,32 @@ it('lets only a person at a paired desktop app change the settings that limit ag
   expect(persisted()).toEqual(after)
 })
 
+it('allows a shell to hold low jobs but refuses a chat changing them through settings.update', async () => {
+  const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
+  const runtime = new OrcaRuntimeService(store)
+  const rpc = new RpcDispatcher({ runtime, methods: CLIENT_UI_METHODS })
+  const chat = { orchestrationCompatibilityEvidence: { agentSessionId: 'chat' } }
+  const request = { id: 'jobs', authToken: 'test', method: 'settings.update' }
+  await expect(
+    rpc.dispatch({ ...request, params: { lowPriorityWork: 'hold' } })
+  ).resolves.toMatchObject({
+    ok: true,
+    result: { settings: { lowPriorityWork: 'hold' } }
+  })
+  await expect(
+    rpc.dispatch({ ...request, ...chat, params: { lowPriorityWork: 'run' } })
+  ).resolves.toMatchObject({
+    ok: false,
+    error: { message: expect.stringContaining('Only the owner') }
+  })
+  await expect(
+    rpc.dispatch({ ...request, ...chat, method: 'settings.get' })
+  ).resolves.toMatchObject({
+    ok: true,
+    result: { settings: { lowPriorityWork: 'hold' }, lowPriorityWaiting: 0 }
+  })
+})
+
 it('blocks mobile, plugin, and agent RPC callers from writing pausedAccounts while allowing desktop', async () => {
   const store = createSqliteTestStore(Store, { dataFile: join(directory, 'state.json') })
   const runtime = new OrcaRuntimeService(store)

@@ -21384,6 +21384,24 @@
           "copyFailed": "Copy failed",
           "copyPrompt": "Copy prompt"
         },
+        "priority": {
+          "label": "Priority",
+          "high": "High",
+          "normal": "Normal",
+          "low": "Low",
+          "row": "{{level}} priority",
+          "held": "Waiting · Low priority on hold",
+          "heldShort": "Waiting · Hold",
+          "slowShort": "Waiting · Slow",
+          "slow": "Waiting · Earlier low-priority work",
+          "setting": "Low-priority work",
+          "run": "Run",
+          "limit": "Slow",
+          "hold": "Hold",
+          "count": "{{waiting}} waiting",
+          "worker": "Waiting for low-priority work to resume",
+          "description": "Slow runs one low-priority job at a time. Hold queues automations and workers and skips Look around. Running jobs keep going."
+        },
         "AutomationDetail": {
           "host": "Host",
           "401f40ae79": "Est. spend",
@@ -32852,6 +32870,7 @@
       "hostOffline": "{{bot}}’s computer is offline",
       "title": "Suggestions",
       "lookNowRunning": "Already looking around.",
+      "lookNowHeld": "Low-priority work is on hold.",
       "lookNowPaused": "Turn the bot on to look around.",
       "lookNowFailed": "Could not start a look. Try again.",
       "startFailed": "That suggestion is no longer listed.",

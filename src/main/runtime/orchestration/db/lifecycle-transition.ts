@@ -54,6 +54,8 @@ export type LifecycleTransitionParams = {
   id: string
   from: string | readonly string[]
   to: string
+  /** Claim an unstarted worker once, even if a second reader saw the same phase. */
+  fromWorkerStage?: string
   /** Additional legacy projection columns written with the state change. */
   projection?: Record<string, string | number | null>
   /** Narrow exception for a worker report correcting an unobserved prompt start. */
@@ -119,7 +121,8 @@ const PROJECTION_COLUMNS = new Set([
   'residual_resources',
   'last_error',
   'updated_at',
-  'runtime_epoch'
+  'runtime_epoch',
+  'start_options'
 ])
 
 /** DB-shaped variant used by low-level writers and tests. */
@@ -183,12 +186,19 @@ export function transitionLifecycleWithDb(
     params.id,
     ...allowed
   ]
+  const checkStage = params.entity === 'worker' && params.fromWorkerStage !== undefined
+  if (checkStage) {
+    values.push(params.fromWorkerStage)
+  }
   const result = db
     .prepare(
       `UPDATE ${entity.table} SET ${assignments.join(', ')}
-       WHERE ${entity.id} = ? AND ${entity.state} IN (${allowed.map(() => '?').join(', ')})`
+       WHERE ${entity.id} = ? AND ${entity.state} IN (${allowed.map(() => '?').join(', ')})${checkStage ? ' AND stage = ?' : ''}`
     )
     .run(...(values as (string | number | bigint | null)[]))
+  if (checkStage && !result.changes) {
+    return { changed: false }
+  }
   if (result.changes !== 1) {
     throw new OrchestrationError(
       'lifecycle_conflict',

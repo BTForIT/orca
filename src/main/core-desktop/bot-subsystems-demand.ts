@@ -1,3 +1,4 @@
+import { lowPriorityWork } from '../automations/low-priority-work'
 import type { StorePartsPick } from '../persistence/loading-store/store-parts'
 import { access, readFile } from 'node:fs/promises'
 import {
@@ -142,11 +143,18 @@ export function desktopAutomationService(
   }
   const deferred = new DeferredAutomationService()
   runtime.deferAutomationService(deferred)
+  // Even a profile without bots or schedules can have a worker waiting for the scheduler.
+  const queue = lowPriorityWork(options.store)
+  queue.onDemand = demandBotSubsystems
   whenBotSubsystemsLoaded(({ createRuntimeAutomationService }) => {
+    queue.onDemand = undefined
     if (!deferred.isStopped) {
       deferred.attach(createRuntimeAutomationService(options))
     }
   })
   loadBotSubsystemsOnDemand(options.store, runtime)
+  if (queue.mode() !== 'run') {
+    demandBotSubsystems()
+  }
   return deferred
 }

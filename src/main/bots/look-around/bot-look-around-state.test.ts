@@ -8,11 +8,22 @@ import {
   SUGGEST_REFUSALS,
   suggest
 } from './bot-look-around-state'
+import { lookAroundDueAt } from './bot-look-around-schedule'
 import { markUpNextSeen, unseenSuggestions } from './bot-look-around-seen'
-import { upNextItems } from './bot-look-around-up-next'
+import { upNextItems, upNextState } from './bot-look-around-up-next'
 import { BotLookAroundStore } from './bot-look-around-store'
 
 const BASE_TIME = Date.UTC(2026, 11, 1, 9, 0)
+
+it('does not catch up a look skipped on hold, but keeps the next slot', () => {
+  const at = (hour: number) => new Date(2026, 11, 1, hour).getTime()
+  const bot = { id: 'assistant' }
+  const state = { ...EMPTY_BOT_LOOK, armedAt: at(0) }
+  expect(lookAroundDueAt(bot, state, at(9))).toBe(at(8))
+  const held = { ...state, skippedThrough: at(8) }
+  expect(lookAroundDueAt(bot, held, at(11))).toBeNull()
+  expect(lookAroundDueAt(bot, held, at(13))).toBe(at(12))
+})
 
 describe('look-around suggestion deduplication', () => {
   it('loads legacy bot-look-around.json without dismissal keys/links or started resolvedAt and enforces refusals', () => {
@@ -156,5 +167,12 @@ describe('look-around suggestion deduplication', () => {
       const ended = endRun(second.state, 'run-2', again + 100, error)
       expect(upNextItems(ended, again + 100).map((item) => item.createdAt)).toEqual([again])
     }
+  })
+})
+
+it('distinguishes queued looks from running work and future slots', () => {
+  expect(upNextState({ ...EMPTY_BOT_LOOK, queuedAt: BASE_TIME }, undefined)).toMatchObject({
+    running: false,
+    priorityWait: 'slow'
   })
 })

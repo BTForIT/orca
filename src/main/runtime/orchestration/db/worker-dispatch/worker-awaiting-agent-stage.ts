@@ -11,10 +11,38 @@ export function isWorkerAwaitingAgent(
   return worker?.state === 'starting' && worker.stage === WORKER_AWAITING_AGENT_STAGE
 }
 
+export function waitingForPriority(worker?: { state: string; stage: string }): boolean {
+  return (
+    worker?.state === 'starting' &&
+    (worker.stage === 'waiting_priority' || worker.stage === 'priority_admitted')
+  )
+}
+
+export function recoverablePlacement(
+  worker?: Pick<WorkerDispatchRow, 'state' | 'stage' | 'agent_terminal_handle' | 'start_options'>
+): boolean {
+  if (
+    worker?.state !== 'starting' ||
+    worker.agent_terminal_handle ||
+    !(waitingForPriority(worker) || worker.stage === 'priority_placing')
+  ) {
+    return false
+  }
+  try {
+    const plan: unknown = JSON.parse(worker.start_options)?.queuedLaunch
+    return !!plan && typeof plan === 'object' && !Array.isArray(plan) && 'params' in plan
+  } catch {
+    return false
+  }
+}
+
 /** A worker a stop can begin on: running, of unknown start, or still waiting on its agent. */
 export function isWorkerStoppable(worker: { state: string; stage: string }): boolean {
   return (
-    worker.state === 'ready' || worker.state === 'start_unknown' || isWorkerAwaitingAgent(worker)
+    worker.state === 'ready' ||
+    worker.state === 'start_unknown' ||
+    waitingForPriority(worker) ||
+    isWorkerAwaitingAgent(worker)
   )
 }
 

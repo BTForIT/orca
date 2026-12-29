@@ -238,8 +238,8 @@ async function updateFenced(
   expectedOwner: AutomationOwnerPrecondition,
   destination?: AutomationDestination
 ): Promise<Automation> {
-  await assertOwnerFencingSupported(authority)
-  const prepared = await prepareAutomationLaunchSetup(authority, updates)
+  const status = await assertOwnerFencingSupported(authority)
+  const prepared = await prepareAutomationLaunchSetup(authority, updates, status)
   const result = await callAuthority<{ automation: Automation }>(authority, 'automation.update', {
     id,
     updates: toRuntimeAutomationUpdateInput(prepared),

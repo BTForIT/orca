@@ -1,3 +1,4 @@
+import { recoverablePlacement } from './worker-awaiting-agent-stage'
 import { OrchestrationStore } from '../orchestration-store'
 import type { WorkerDispatchRow, WorkerDispatchState } from '../orchestration-records'
 import { OrchestrationError } from '../../orchestration-error'
@@ -23,6 +24,12 @@ export class WorkerStageStore extends OrchestrationStore {
           `Dispatch ${params.dispatchId} was not found.`
         )
       }
+      let startOptions = current.start_options
+      // From the first placement effect, use ordinary restart settlement and never replay a brief.
+      if (recoverablePlacement(current)) {
+        const { queuedLaunch: _placed, ...options } = JSON.parse(startOptions)
+        startOptions = JSON.stringify(options)
+      }
       this.db.exec('SAVEPOINT worker_stage_transition')
       try {
         transitionLifecycleWithDb(this.db, {
@@ -32,6 +39,7 @@ export class WorkerStageStore extends OrchestrationStore {
           to: params.state ?? current.state,
           projection: {
             stage: params.stage,
+            ...(startOptions !== current.start_options ? { start_options: startOptions } : {}),
             worktree_id: params.worktreeId ?? current.worktree_id,
             agent_terminal_handle: params.terminalHandle ?? current.agent_terminal_handle,
             setup_state: params.setupState ?? current.setup_state,

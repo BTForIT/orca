@@ -49,6 +49,9 @@ const RunSchema = lazyZodSchema(() =>
 const BotLookSchema = lazyZodSchema(() =>
   z.object({
     armedAt: z.number().optional(),
+    skippedThrough: z.number().optional(),
+    queuedAt: z.number().optional(),
+    queuedSlot: z.number().optional(),
     runs: z.array(RunSchema),
     pastSessionIds: z.array(z.string()).optional(),
     suggestions: z.array(SuggestionSchema),

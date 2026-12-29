@@ -1,3 +1,4 @@
+import type { AutomationRun } from '#shared/automations/history/automation-run'
 import type { AutomationUsageClient } from '../../shared/backend/backend-service-contract'
 import type { Automation } from '../../shared/automations/automation-definition'
 import type { PublishAutomationsChanged } from '../../shared/remote-runtime/session-graph/runtime-client-events'
@@ -9,6 +10,8 @@ import type { AutomationService } from './automation-service'
 
 export type AutomationServiceOptions = {
   tickMs?: number
+  waitingForPerson?: (run: AutomationRun) => Promise<boolean>
+  recoverWorkers?: () => Promise<void>
   claudeUsage?: AutomationUsageClient
   codexUsage?: AutomationUsageClient
   allowRemoteHostScheduling?: boolean

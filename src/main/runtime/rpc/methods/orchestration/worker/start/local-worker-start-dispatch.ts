@@ -1,3 +1,4 @@
+import type { QueuedLaunch } from './priority-worker-start'
 import type { TuiAgent } from '../../../../../../../shared/agent-launch/catalog/tui-agent'
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import type { OrchestrationWorkerLaunchReceipt } from './launch/worker-launch-preferences'
@@ -34,6 +35,7 @@ export function createLocalWorkerStartDispatch(
     resolvedWorktreeId,
     repoSelector,
     agent,
+    queuedLaunch,
     launchReceipt
   }: {
     params: WorkerStartInput
@@ -43,6 +45,7 @@ export function createLocalWorkerStartDispatch(
     resolvedWorktreeId: string | undefined
     repoSelector: string | undefined
     agent: TuiAgent | undefined
+    queuedLaunch?: QueuedLaunch
     launchReceipt: OrchestrationWorkerLaunchReceipt
   }
 ) {
@@ -83,6 +86,8 @@ export function createLocalWorkerStartDispatch(
       ]
     : []
   const startOptions = {
+    priority: params.priority,
+    queuedLaunch,
     itemWaitEvent,
     worktree: requestedWorktree,
     mode,
@@ -123,6 +128,7 @@ export function createLocalWorkerStartDispatch(
     taskCreatedByRunGeneration: run.consumer_generation,
     retryOf: params.retryOf,
     startOptions,
+    waitingForPriority: Boolean(queuedLaunch),
     runtimeEpoch: runtime.getRuntimeId(),
     mutationReceipt: orchestrationMutation,
     followUpOf: followUp?.of,

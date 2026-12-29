@@ -16,6 +16,7 @@ export type StartingWorkerDispatchParams = {
   taskDeps?: string[]
   taskParentId?: string
   startOptions: unknown
+  waitingForPriority?: boolean
   launchTokenHash?: string
   retryOf?: string
   runtimeEpoch?: string

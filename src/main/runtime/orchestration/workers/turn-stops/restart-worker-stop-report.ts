@@ -9,6 +9,8 @@ import type { AgentSessionJournal } from '../../../../native-chat/agent-session-
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { crashCutResumeMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-crash-cut-marker'
 import { restartCutOfMarker } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-witnesses'
+import { recoverablePlacement } from '../../db/worker-dispatch/worker-awaiting-agent-stage'
+import type { LowPriorityWork } from '../../../../automations/low-priority-work'
 import type { OrchestrationDb } from '../../db/orchestration-db'
 import type { StructuredAgentSessionRestartCut } from '../../../../native-chat/agent-session-wire/recovery/structured-agent-session-restart-resume-contract'
 import { PrioritySemaphore } from '../../../../../shared/concurrency/priority-semaphore'
@@ -41,6 +43,7 @@ export type RestartWorkerStopReportDeps = {
   reportRestingPane: (paneKey: string) => Promise<void>
   /** A start whose turn was never seen begin, or that the restart cut, reported once. */
   reportUnconfirmedStart: (dispatchId: string) => Promise<void>
+  priorityQueue?: LowPriorityWork
   /** Re-arms the notice of a recorded background wait from its turn end; others are left alone.
    *  Returns the report of a wait whose agent may be gone, for the Dispatch's own visit. */
   armBackgroundWait?: (dispatchId: string) => (() => Promise<void>) | undefined
@@ -60,9 +63,17 @@ const CUT_BY: Record<StructuredAgentSessionRestartCut['cause'], string> = {
   update: 'Orca restarted to update during its turn'
 }
 
-export function openDispatchIds(db: OrchestrationDb): string[] {
+export function openDispatchIds(db: OrchestrationDb, omitWaiting = false): string[] {
+  // Exclude held starts before per-dispatch work, without reading launch options on the writer.
+  const select = "SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')"
   return db.db
-    .prepare("SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')")
+    .prepare(
+      omitWaiting
+        ? `${select} AND NOT EXISTS (
+            SELECT 1 FROM worker_dispatches w WHERE w.dispatch_id = dispatch_contexts.id
+            AND w.state = 'starting' AND w.stage = 'waiting_priority')`
+        : select
+    )
     .all()
     .flatMap((row) => (typeof row.id === 'string' ? [row.id] : []))
 }
@@ -319,8 +330,9 @@ export async function reportWorkerStopsAcrossRestart(
   const extraChatChecks = new PrioritySemaphore(4)
   // Armed first, each on its own, so no later read failing here strands a held worker's reminder.
   let initialDispatchIds: string[]
+  const omitWaiting = deps.priorityQueue?.recoveryStarted
   try {
-    initialDispatchIds = openDispatchIds(db)
+    initialDispatchIds = openDispatchIds(db, omitWaiting)
     initialDispatchIds.forEach((dispatchId) => deps.armUsageLimitStall?.(dispatchId))
   } catch (error) {
     deps.armUsageLimitStallsLater?.()
@@ -377,13 +389,18 @@ export async function reportWorkerStopsAcrossRestart(
   }
   // A chat whose cut still waits on a person's decision stays silent until that person acts.
   const awaitingDecision = offered && new Set([...offered.keys()].map(root))
-  for (const dispatchId of openDispatchIds(db)) {
+  for (const dispatchId of openDispatchIds(db, omitWaiting)) {
     // Re-read: an earlier report, a worker's own report or the terminal sweep may have closed it.
     const dispatch = db.dispatches.getDispatchContextById(dispatchId)
     if (!dispatch || (dispatch.status !== 'pending' && dispatch.status !== 'dispatched')) {
       continue
     }
-    const state = db.workerDispatches.getWorkerDispatch(dispatchId)?.state
+    const worker = db.workerDispatches.getWorkerDispatch(dispatchId)
+    if (recoverablePlacement(worker)) {
+      deps.priorityQueue?.requestRecovery()
+      continue
+    }
+    const state = worker?.state
     // No receipt outlives a restart: a start still undecided is decided now, as its live report would be.
     if (state === 'starting' || state === 'start_unknown') {
       visit(dispatchId, async () => {

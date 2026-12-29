@@ -131,6 +131,7 @@ export type Suggestion = {
 }
 
 export type UpNextState = {
+  priorityWait?: 'slow'
   lastLookedAt?: number
   /** How long the last look took. */
   tookMs?: number

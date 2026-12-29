@@ -93,7 +93,7 @@ export const WORKER_START_VIEW: OrchestrationAgentView<WorkerStartAgentReceipt, 
         taskId: value.taskId,
         runId: value.runId ?? value.run?.id,
         runCreated: value.run?.created ? true : undefined,
-        state: value.state,
+        state: value.stage === 'waiting_priority' ? 'waiting' : value.state,
         agent: effective?.agent ?? requested?.agent ?? undefined,
         // Null unless requested or chosen by a fallback.
         model: effective?.model ?? requested?.model ?? undefined,
@@ -136,7 +136,7 @@ export const WORKER_START_VIEW: OrchestrationAgentView<WorkerStartAgentReceipt, 
         ? `${formatLinkedItem(linkedItem)}\n${formatAgentFieldsText(fields)}`
         : formatAgentFieldsText(fields),
     failure: (value) =>
-      value.state === 'ready'
+      value.state === 'ready' || value.stage === 'waiting_priority'
         ? undefined
         : isAwaitingAgent(value)
           ? {

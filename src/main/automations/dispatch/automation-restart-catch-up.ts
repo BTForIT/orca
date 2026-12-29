@@ -98,7 +98,9 @@ export function holdRestartCatchUp(
   reconciled: readonly AutomationRun[]
   catchUp: RestartCatchUp | null
 } {
-  const runs = store.listAutomationRuns()
+  // A low job queued before its dispatch claim is recovered by the host queue, even past Grace.
+  const all = store.listAutomationRuns()
+  const runs = all.some((run) => run.priorityWait) ? all.filter((run) => !run.priorityWait) : all
   if (!runs.some((run) => run.status === 'pending')) {
     return { reconciled: runs, catchUp: null }
   }

@@ -197,6 +197,9 @@ const COMMAND_SCOPED_FLAG_HELP: Record<string, Record<string, string>> = {
   'terminal wait': {
     for: '--for exit|tui-idle    Wait condition to satisfy'
   },
+  'automations low-priority': {
+    mode: '--mode <mode>          How to handle low-priority work: run, slow or hold'
+  },
   'automations watch-pr': {
     for: '--for <length>         Deadline this long from now, like 45m, 2h or 1h30m, up to a year (default 2h; not with --by)'
   },

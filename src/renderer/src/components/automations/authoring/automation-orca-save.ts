@@ -188,6 +188,7 @@ export async function saveOrcaAutomation(
   )
   const updates: AutomationUpdateInput = {
     ...(edited('name') ? { name: draft.name } : {}),
+    ...(edited('priority') ? { priority: draft.priority } : {}),
     ...(edited('prompt') ? { prompt: draft.prompt } : {}),
     ...(edited('precheckCommand') || edited('precheckTimeoutSeconds') ? { precheck } : {}),
     ...(edited('agentId') ? { agentId: draft.agentId } : {}),
@@ -221,6 +222,7 @@ export async function saveOrcaAutomation(
   }
   const createInput: AutomationCreateInput = automationCopyLaunchSetup(currentAutomation, updates, {
     name: currentAutomation ? currentAutomation.name : draft.name,
+    priority: currentAutomation ? currentAutomation.priority : draft.priority,
     prompt: currentAutomation ? currentAutomation.prompt : draft.prompt,
     precheck: currentAutomation ? currentAutomation.precheck : precheck,
     agentId: currentAutomation ? currentAutomation.agentId : draft.agentId,

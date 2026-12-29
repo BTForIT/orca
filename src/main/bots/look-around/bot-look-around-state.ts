@@ -47,6 +47,9 @@ import {
 export type BotLookState = BackgroundRuns & {
   /** When the bot first had a conversation; looks start one interval after it. */
   armedAt?: number
+  skippedThrough?: number
+  queuedAt?: number
+  queuedSlot?: number
   lastLookNowAt?: number
   suggestions: StoredSuggestion[]
   /** One per dismissed title for its 30 days, kept apart from `suggestions` so their cap never frees one. */

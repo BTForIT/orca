@@ -1,5 +1,14 @@
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
-import { NumberField, SettingsSwitchRow } from '../form-controls/SettingsFormControls'
+import { useEffect, useState } from 'react'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { useNow } from '@/lib/window-activity/use-now'
+import { LOW_PRIORITY_MODES } from '#shared/job-priority'
+import {
+  NumberField,
+  SettingsRow,
+  SettingsSegmentedControl,
+  SettingsSwitchRow
+} from '../form-controls/SettingsFormControls'
 import type { SettingsHostScope } from '@/runtime/hosts/selection/settings-host-scope'
 import {
   getHostSettingUnsupportedNote,
@@ -43,6 +52,33 @@ export function OrchestrationHostWorkerSettings({
     updateLocalSettings: updateSettings,
     updateFailedMessage: getHostSettingUpdateFailedMessage(hostLabel, t)
   }
+  const priority = useHostSetting({ ...host, settingKey: 'lowPriorityWork' })
+  const mode = 'value' in priority.setting ? priority.setting.value : undefined
+  const [waiting, setWaiting] = useState<number>()
+  const now = useNow(30_000, hostScope.available && mode !== undefined)
+  const environment =
+    hostScope.target.kind === 'environment' ? hostScope.target.environmentId : null
+  useEffect(() => {
+    let current = true
+    if (hostScope.available && mode) {
+      void callRuntimeRpc<{ lowPriorityWaiting?: number }>(
+        environment ? { kind: 'environment', environmentId: environment } : { kind: 'local' },
+        'settings.get'
+      ).then(
+        (reply) => current && setWaiting(reply.lowPriorityWaiting),
+        () => current && setWaiting(undefined)
+      )
+    }
+    return () => {
+      current = false
+    }
+  }, [environment, hostScope.available, mode, now])
+  const priorityTitle = t('auto.components.automations.priority.setting', 'Low-priority work')
+  const labels = {
+    run: t('auto.components.automations.priority.run', 'Run'),
+    slow: t('auto.components.automations.priority.limit', 'Slow'),
+    hold: t('auto.components.automations.priority.hold', 'Hold')
+  }
   const depth = useHostSetting({ ...host, settingKey: 'nestedWorkerMaxDepth' })
   const autoRelease = useHostSetting({
     ...host,
@@ -68,6 +104,37 @@ export function OrchestrationHostWorkerSettings({
   const approvalsState = approvals.readOnly ? 'read-only' : approvals.setting.state
   return (
     <>
+      <SettingsRow
+        setting="lowPriorityWork"
+        label={priorityTitle}
+        labelAccessory={
+          waiting !== undefined && mode ? (
+            <span className="text-sm text-muted-foreground">
+              {t('auto.components.automations.priority.count', '{{waiting}} waiting', { waiting })}
+            </span>
+          ) : undefined
+        }
+        description={
+          note(priority.readOnly ? 'read-only' : priority.setting.state) ??
+          t(
+            'auto.components.automations.priority.description',
+            'Slow runs one low-priority job at a time. Hold queues automations and workers and skips Look around. Running jobs keep going.'
+          )
+        }
+        control={
+          <SettingsSegmentedControl
+            ariaLabel={priorityTitle}
+            value={mode ?? 'run'}
+            options={LOW_PRIORITY_MODES.map((value) => ({
+              value,
+              label: labels[value],
+              disabled:
+                priority.readOnly || priority.setting.state !== 'ready' || !hostScope.available
+            }))}
+            onChange={(value) => void priority.update(value)}
+          />
+        }
+      />
       <NumberField
         label={getNestedWorkerDepthTitle(t)}
         description={note(depthState) ?? getNestedWorkerDepthDescription(t)}

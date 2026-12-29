@@ -33,6 +33,7 @@ export function upNextState(state: BotLookState, nextAt: number | undefined): Up
   const last = state.runs.toReversed().find((run) => run.endedAt !== undefined)
   return {
     running: current !== undefined,
+    ...(state.queuedAt !== undefined && !current ? { priorityWait: 'slow' as const } : {}),
     ...(current ? { runSessionId: current.sessionId } : {}),
     seenAt: state.seenAt ?? 0,
     ...(last?.endedAt !== undefined
@@ -63,7 +64,7 @@ export function lookAroundUpNext(
   const state = store.get(bot.id)
   const upNext = upNextState(state, nextAt)
   return {
-    state: dueNow && !upNext.running ? { ...upNext, dueNow: true } : upNext,
+    state: dueNow && !upNext.running && !upNext.priorityWait ? { ...upNext, dueNow: true } : upNext,
     items: upNextItems(state, now)
   }
 }

@@ -1,3 +1,5 @@
+import { holdsLowPrioritySlot, jobActivity } from './job-admission'
+import { lowPriorityWork } from './low-priority-work'
 import { AutomationDispatchCancelledError } from './dispatch/automation-dispatch-cancelled-error'
 import type { Store } from '../persistence/loading-store/store'
 import {
@@ -48,6 +50,7 @@ import type { AutomationServiceOptions } from './automation-service-options'
 const DEFAULT_TICK_MS = 60 * 1000
 
 export class AutomationService {
+  private readonly lowJobs = new Set<string>()
   private readonly tickMs: number
   private timer: ReturnType<typeof setInterval> | null = null
   private readonly duePasses = createCoalescingKeyedRunner<void>()
@@ -99,16 +102,29 @@ export class AutomationService {
       return
     }
     this.stopped = false
+    const queue = lowPriorityWork(this.store)
     this.timer = setInterval(() => {
+      queue.retryRecovery()
       this.onTick?.()
       void this.evaluateDueRuns()
       void this.runTerminalRetention?.sweep()
     }, this.tickMs)
     const { reconciled, catchUp } = holdRestartCatchUp(this.store, Boolean(this.completionWatcher))
     this.restartCatchUp = catchUp
+    for (const run of reconciled) {
+      const { status, lowPriority } = run
+      if (holdsLowPrioritySlot({ kind: 'automation', status, lowPriority })) {
+        this.lowJobs.add(run.id)
+        queue.track({ ...this.lowJob(run), start: () => {} })
+      }
+    }
     // Settles unclaimed pending rows before catch-up could claim one again.
     this.completionWatcher?.reconcileRetainedRuns(reconciled)
     reportAutomationScheduleDrift(this.store.listAutomations())
+    queue.start(async () => {
+      this.reconcilePriority()
+      await this.opts.recoverWorkers?.()
+    })
     if (this.availableLauncher()) {
       void this.evaluateDueRuns()
     }
@@ -116,7 +132,14 @@ export class AutomationService {
 
   stop(): void {
     this.stopped = true
+    if (this.timer) {
+      lowPriorityWork(this.store).stop()
+    }
     this.dispatchGeneration += 1
+    for (const id of this.lowJobs) {
+      lowPriorityWork(this.store).forget(id)
+    }
+    this.lowJobs.clear()
     this.completionWatcher?.dispose()
     clearInterval(this.timer ?? undefined)
     this.timer = null
@@ -126,7 +149,8 @@ export class AutomationService {
   async runNow(
     automationId: string,
     startedBy?: AutomationRunStarter,
-    rerunRunId?: string
+    rerunRunId?: string,
+    ownerRun = true
   ): Promise<AutomationRun> {
     const generation = this.dispatchGeneration
     const listed = this.store.listAutomations().find((entry) => entry.id === automationId)
@@ -137,10 +161,10 @@ export class AutomationService {
     const target = this.resolveTarget(automation)
     const run = await this.runs.createRun(
       automation,
-      ...manualRunOccurrence(this.store, automation, startedBy, rerunRunId)
+      ...manualRunOccurrence(this.store, automation, startedBy, rerunRunId, ownerRun)
     )
     // The saved pending row is the acknowledgement; the lane owns execution behind earlier launches.
-    this.launchInLane(automation, run, target, generation)
+    this.launchInLane(automation, ownerRun ? { ...run, ownerRun: true } : run, target, generation)
     return run
   }
 
@@ -214,6 +238,9 @@ export class AutomationService {
       return run
     }
     this.completionWatcher?.forget(run.id)
+    if (this.lowJobs.delete(run.id)) {
+      lowPriorityWork(this.store).finish(run.id)
+    }
     // Duplicate completion effects must not recalculate usage with a later attribution window.
     if (run.usage) {
       return run
@@ -251,8 +278,12 @@ export class AutomationService {
       }
       const catchUp = this.restartCatchUp
       this.restartCatchUp = null
+      const queue = lowPriorityWork(this.store)
       await settleRestartCatchUp(catchUp, pass)
       await runDueAutomations(pass)
+      if (!queue.idle) {
+        await queue.tick()
+      }
     }).catch((error: unknown) => console.error('[automations] scheduler pass failed', error))
   }
 
@@ -272,6 +303,13 @@ export class AutomationService {
         return describeScheduledTickRefusal(this.store, { target, canDispatch })
       },
       resolveTarget: this.resolveTarget,
+      reconcileWaiting: (automation, run) => {
+        if (!this.lowJobs.has(run.id)) {
+          this.launchInLane(automation, run, this.resolveTarget(automation), generation)
+        } else if (automation.priority !== 'low') {
+          lowPriorityWork(this.store).promote(run.id)
+        }
+      },
       dispatch: (automation, run, target) =>
         this.requestDispatch(automation, run, target, generation),
       launch: (automation, run, target, afterCreate) =>
@@ -306,7 +344,122 @@ export class AutomationService {
       : this.runInAutomationLane(automationId, operation)
   }
 
+  reconcilePriority(automationId?: string): void {
+    if (this.stopped) {
+      return
+    }
+    const definitions = new Map(this.store.listAutomations().map((a) => [a.id, a]))
+    const queue = lowPriorityWork(this.store)
+    for (const run of this.store.listAutomationRuns(automationId).toReversed()) {
+      if (!run.priorityWait || run.status !== 'pending') {
+        continue
+      }
+      const automation = definitions.get(run.automationId)
+      if (!automation?.enabled) {
+        this.lowJobs.delete(run.id)
+        queue.forget(run.id)
+      } else if (!this.lowJobs.has(run.id)) {
+        this.launchInLane(automation, run, this.resolveTarget(automation), this.dispatchGeneration)
+      } else if (automation.priority !== 'low') {
+        queue.promote(run.id)
+      }
+    }
+  }
+
+  private readonly snapshots = new WeakMap<object, Map<string, AutomationRun>>()
+  private snapshot(pass: object, id: string) {
+    let rows = this.snapshots.get(pass)
+    if (!rows) {
+      rows = new Map(this.store.listAutomationRuns().map((run) => [run.id, run]))
+      this.snapshots.set(pass, rows)
+    }
+    return rows.get(id)
+  }
+
+  private lowJob(run: AutomationRun) {
+    return {
+      id: run.id,
+      since: run.createdAt,
+      active: async (pass: object) => {
+        const current = this.snapshot(pass, run.id)
+        if (!current || isFinalAutomationRunStatus(current.status)) {
+          this.lowJobs.delete(run.id)
+          return false
+        }
+        const { status, lowPriority } = current
+        const waitingForPerson =
+          status === 'dispatched' && (await this.opts.waitingForPerson?.(current))
+        return (
+          status === 'pending' ||
+          jobActivity({ kind: 'automation', status, lowPriority, waitingForPerson })
+        )
+      }
+    }
+  }
+
   private requestDispatch(
+    automation: Automation,
+    run: AutomationRun,
+    target: AutomationRunTargetResult,
+    generation: number,
+    inLane = false
+  ): Promise<AutomationRun> {
+    if (!inLane && (!run.lowPriority || run.status !== 'pending')) {
+      return this.dispatchInLane(automation, run, target, generation)
+    }
+    if (this.lowJobs.has(run.id) || this.stopped || generation !== this.dispatchGeneration) {
+      return Promise.resolve(run)
+    }
+    this.lowJobs.add(run.id)
+    let launching: Promise<AutomationRun> | undefined
+    const queue = lowPriorityWork(this.store)
+    const job: Parameters<typeof queue.enqueue>[0] = {
+      ...this.lowJob(run),
+      waited: Boolean(run.priorityWait),
+      readyAfterWait: () =>
+        run.ownerRun ||
+        ((run.trigger !== 'scheduled' || this.wakeGate.settled()) &&
+          (Boolean(automation.bot) ||
+            this.allowRemoteHostScheduling ||
+            Boolean(this.availableLauncher()))),
+      waiting: (pass) => {
+        const current = this.snapshot(pass, run.id)
+        if (current?.status !== 'pending') {
+          this.lowJobs.delete(run.id)
+          return 'remove'
+        }
+        return 'keep'
+      },
+      start: () => {
+        launching = this.dispatchInLane(automation, run, target, generation)
+        void launching.then(
+          (result) => {
+            if (isFinalAutomationRunStatus(result.status)) {
+              this.lowJobs.delete(run.id)
+              queue.finish(run.id)
+            }
+          },
+          (error) => this.recordFailedLaunch(run, generation, error)
+        )
+      }
+    }
+    if (inLane) {
+      queue.track(job)
+    } else {
+      const wait = queue.admitAutomation(
+        run,
+        { priority: automation.priority, ownerRun: run.ownerRun },
+        this.runs,
+        job
+      )
+      if (wait) {
+        return wait
+      }
+    }
+    return launching ?? Promise.resolve(run)
+  }
+
+  private dispatchInLane(
     automation: Automation,
     run: AutomationRun,
     target: AutomationRunTargetResult,
@@ -315,11 +468,42 @@ export class AutomationService {
     return this.runInAutomationLane(automation.id, async () => {
       const { requestAutomationDispatch, runAutomationRequestPrecheck } =
         await import('./dispatch/automation-dispatch-request')
+      const deferred = () =>
+        this.lowJobs.has(run.id) && lowPriorityWork(this.store).deferIfUnavailable(run.id)
+      if (deferred()) {
+        return run
+      }
       return requestAutomationDispatch(
         {
           store: this.store,
           runs: this.runs,
           isActive: () => !this.stopped && generation === this.dispatchGeneration,
+          beforeClaim: (current, pending) => {
+            if (deferred()) {
+              return Promise.resolve(pending)
+            }
+            if (current.priority !== 'low') {
+              if (this.lowJobs.delete(run.id)) {
+                lowPriorityWork(this.store).finish(run.id)
+              }
+              return undefined
+            }
+            const queue = lowPriorityWork(this.store)
+            if (!queue.has(run.id)) {
+              void this.requestDispatch(
+                current,
+                { ...pending, ownerRun: run.ownerRun },
+                target,
+                generation,
+                true
+              )
+            }
+            return queue.admitAutomation(
+              pending,
+              { priority: current.priority, ownerRun: run.ownerRun },
+              this.runs
+            )
+          },
           launcher: () => this.availableLauncher(),
           botDispatcher: this.opts.botDispatcher ?? null,
           chatDispatcher:

@@ -29,6 +29,7 @@ export type AutomationTriggerRunContext = {
     }> &
     Partial<Pick<Store, 'listAutomationRunsByAutomation'>>
   runs: AutomationRunWriter
+  reconcileWaiting?(automation: Automation, run: AutomationRun): void
   /** The wait the wake gate imposed before this scheduler pass. */
   wakeGateDelayMs: number
   /** The automation's dispatch lane; the operation must not dispatch itself. */
@@ -50,24 +51,35 @@ export type AutomationTriggerRunContext = {
   once: AutomationOnceEffects | null
 }
 
+// After a missed tick the latest occurrence can still be in its own spread.
+export function latestScheduledOccurrence(
+  store: AutomationTriggerRunContext['store'],
+  automation: Automation,
+  now: number
+) {
+  const schedules = store.parts.automations
+  const scheduledFor = schedules.getLatestAutomationOccurrence(automation, now)
+  if (scheduledFor === null) {
+    return null
+  }
+  const spreadMs = schedules.getAutomationScheduleSpreadMs(automation, scheduledFor)
+  return { scheduledFor, spreadMs, ready: now >= scheduledFor + spreadMs }
+}
+
 export async function runScheduledOccurrence(
   ctx: AutomationTriggerRunContext,
   automation: Automation,
   now: number
 ): Promise<void> {
-  const scheduledFor = ctx.store.parts.automations.getLatestAutomationOccurrence(automation, now)
-  if (scheduledFor === null) {
+  const occurrence = latestScheduledOccurrence(ctx.store, automation, now)
+  if (!occurrence) {
     await ctx.runs.advanceNextRun(automation.id, now)
     return
   }
-  // After a missed tick, the latest occurrence can be newer than the one the due pass checked.
-  const spreadMs = ctx.store.parts.automations.getAutomationScheduleSpreadMs(
-    automation,
-    scheduledFor
-  )
-  if (now < scheduledFor + spreadMs) {
+  if (!occurrence.ready) {
     return
   }
+  const { scheduledFor, spreadMs } = occurrence
   if (
     missedBeyondGrace({
       automation,
@@ -164,7 +176,7 @@ async function recordQueuedSkip(
   if (await runs.repeatSkip(automation.id, EARLIER_RUN_QUEUED.error, scheduledFor)) {
     return
   }
-  const skipped = await runs.createRun(automation, scheduledFor)
+  const skipped = await runs.createRun({ ...automation, historyOnly: true }, scheduledFor)
   if (skipped.status === 'pending') {
     await runs.updateRun({
       runId: skipped.id,
@@ -307,7 +319,12 @@ async function recordRunInTurn(
     if (!automation || eventRun(ctx.store, automationId, event)) {
       return null
     }
-    const run = await ctx.runs.createRun(automation, event.occurredAt, 'event', event)
+    const run = await ctx.runs.createRun(
+      { ...automation, historyOnly: true },
+      event.occurredAt,
+      'event',
+      event
+    )
     return await ctx.runs.updateRun({
       runId: run.id,
       status: 'completed',

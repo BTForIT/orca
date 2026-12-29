@@ -60,30 +60,37 @@ export function LookAroundRow({
   const { looking, lookNowClicked } = useLooking(bot, state ?? NOT_LOOKED)
   // Its last look stopped on the usage limit: the stop says so in place of Failed.
   const stop = useLastLookStop(bot, looking ? undefined : state?.lastSessionId)
+  const queued =
+    setting.on && state?.priorityWait
+      ? t('auto.components.automations.priority.slow', 'Waiting · Earlier low-priority work')
+      : undefined
   const rowState: BotRowState | null = !setting.on
     ? paused(t)
-    : looking
-      ? { kind: 'running', label: t('bots.upNext.lookingShort', 'Looking around') }
-      : stop
-        ? {
-            kind: 'alert',
-            label: t('bots.upcoming.stopped', 'Stopped'),
-            reason: usageLimitStopTip(t, stop)
-          }
-        : state?.error && !state.running
+    : queued
+      ? null
+      : looking
+        ? { kind: 'running', label: t('bots.upNext.lookingShort', 'Looking around') }
+        : stop
           ? {
-              kind: 'failed',
-              label: t('bots.automations.failed', 'Failed'),
-              reason: botCodedText(state.error, state.failure, t)
+              kind: 'alert',
+              label: t('bots.upcoming.stopped', 'Stopped'),
+              reason: usageLimitStopTip(t, stop)
             }
-          : null
-  if (folded && !isBotRowTrouble(rowState)) {
+          : state?.error && !state.running
+            ? {
+                kind: 'failed',
+                label: t('bots.automations.failed', 'Failed'),
+                reason: botCodedText(state.error, state.failure, t)
+              }
+            : null
+  if (folded && !queued && !isBotRowTrouble(rowState)) {
     return null
   }
   const every = everyText(setting)
-  const dueNow = setting.on && !looking && state?.dueNow === true
+  const scheduled = setting.on && !looking && !queued
+  const dueNow = scheduled && state?.dueNow === true
   // Due or looking, its next is the panel's clock standing in until the host says: no time to say.
-  const nextAt = setting.on && !looking && state?.dueNow !== true ? row.nextAt : null
+  const nextAt = scheduled && !dueNow ? row.nextAt : null
   const name = t('settings.bots.lookAround.title', 'Look around')
   const setOn = (on: boolean): void => updateBotReporting(bot, { lookAround: { on } })
   const toggle = pauseResume(t, setting.on, setOn)
@@ -91,7 +98,7 @@ export function LookAroundRow({
     icon: <RefreshCw />,
     label: t('bots.upNext.lookNow', 'Look now'),
     onSelect: lookNowClicked,
-    disabled: looking
+    disabled: looking || Boolean(state?.priorityWait)
   }
   const settings: BotRowMenuItem = {
     icon: <Settings />,
@@ -103,11 +110,15 @@ export function LookAroundRow({
       rowKey={row.key}
       icon={<BotRowStateIcon state={rowState} kind={<Eye className={ICON} />} />}
       title={name}
-      state={rowState?.label}
+      state={queued ?? rowState?.label}
       dimmed={!setting.on}
       next={nextAt === null ? null : { at: nextAt, now }}
       card={{
-        state: dueNow ? { kind: 'note', label: t('bots.upcoming.dueNow', 'Due now') } : rowState,
+        state: queued
+          ? { kind: 'note', label: queued }
+          : dueNow
+            ? { kind: 'note', label: t('bots.upcoming.dueNow', 'Due now') }
+            : rowState,
         facts: [
           nextAt !== null
             ? {

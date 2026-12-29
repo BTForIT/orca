@@ -1,3 +1,4 @@
+import type { LowPriorityWork } from '../../automations/low-priority-work'
 import type { Bot } from '#shared/bot-types'
 import type { BotAutomationSessions } from '../../automations/bot-automation-launch'
 import type { BackgroundRunPower, BackgroundRunStop } from '../automations/bot-background-run'
@@ -7,6 +8,7 @@ import type { BotTurnWatch } from '../runs/bot-run-turn-watch'
 import type { UnsettledBotSessions } from '../chats/bot-unsettled-sessions'
 
 export type BotLookAroundRunnerDeps = {
+  lowPriority?: LowPriorityWork
   bots: () => readonly Bot[]
   store: Pick<BotLookAroundStore, 'get' | 'update'>
   /** Whether the bot has had a conversation; its looks start one interval after it first has. */

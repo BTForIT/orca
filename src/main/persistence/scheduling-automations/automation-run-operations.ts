@@ -47,17 +47,26 @@ export type AutomationRunOperations = {
   getWorkspaceDisplayName: (workspaceId: string | null | undefined) => string | null
 }
 
-function normalizeRun(run: ReadonlyAutomationRun): ReadonlyAutomationRun {
-  return { ...run, precheckResult: cm.normalizeAutomationPrecheckResult(run.precheckResult) }
+function normalizeRun(state: PersistedState, run: ReadonlyAutomationRun): ReadonlyAutomationRun {
+  const mode = state.settings?.lowPriorityWork
+  return {
+    ...run,
+    ...(run.priorityWait && mode && mode !== 'run' ? { priorityWait: mode } : {}),
+    precheckResult: cm.normalizeAutomationPrecheckResult(run.precheckResult)
+  }
 }
 
-function normalizedNewestFirst(runs: readonly AutomationRun[]): readonly ReadonlyAutomationRun[] {
-  return runs.map(normalizeRun).sort(compareAutomationRunsNewestFirst)
+function normalizedNewestFirst(
+  state: PersistedState,
+  runs: readonly AutomationRun[]
+): readonly ReadonlyAutomationRun[] {
+  return runs.map((run) => normalizeRun(state, run)).sort(compareAutomationRunsNewestFirst)
 }
 
 export function listAutomationRuns(state: PersistedState, automationId?: string) {
   const runs = state.automationRuns ?? []
   return normalizedNewestFirst(
+    state,
     automationId ? runs.filter((r) => r.automationId === automationId) : runs
   )
 }
@@ -75,7 +84,7 @@ export function listAutomationRunsByAutomation(
     (state.automationRuns ?? []).filter((run) => wanted.has(run.automationId)),
     (run) => run.automationId
   )
-  return new Map([...grouped].map(([id, runs]) => [id, normalizedNewestFirst(runs)]))
+  return new Map([...grouped].map(([id, runs]) => [id, normalizedNewestFirst(state, runs)]))
 }
 
 export function listAutomationRunsPage(
@@ -92,19 +101,20 @@ export function listAutomationRunsPage(
     limit,
     cursor
   )
-  return { ...page, runs: page.runs.map(normalizeRun) }
+  return { ...page, runs: page.runs.map((run) => normalizeRun(state, run)) }
 }
 
 export function createAutomationRun(
   operations: AutomationRunOperations,
-  automation: Automation,
+  automation: Automation & { historyOnly?: true },
   scheduledFor: number,
   trigger: AutomationRunTrigger = 'scheduled',
   event?: AutomationRunEvent,
   // Chosen ahead when something must name the run before it exists.
   id: string = randomUUID(),
   startedBy?: AutomationRunStarter,
-  rerunOf?: ReadonlyAutomationRun
+  rerunOf?: ReadonlyAutomationRun,
+  ownerRun = false
 ): AutomationRun {
   const rerun = rerunOf && {
     sourceRunId: rerunOf.id,
@@ -140,6 +150,8 @@ export function createAutomationRun(
   const runNumber = nextAutomationRunNumber(
     (operations.state.automationRuns ?? []).filter((run) => run.automationId === automation.id)
   )
+  const mode = operations.state.settings?.lowPriorityWork
+  const waiting = !ownerRun && !automation.historyOnly && (mode === 'hold' || mode === 'slow')
   const run: AutomationRun = {
     id,
     automationId: automation.id,
@@ -151,6 +163,13 @@ export function createAutomationRun(
     ...(scheduledTimezone ? { scheduledTimezone } : {}),
     ...(rerun ? { rerun } : {}),
     status: 'pending',
+    ...(automation.priority === 'low'
+      ? {
+          lowPriority: true,
+          ...(ownerRun ? { ownerRun: true as const } : {}),
+          ...(waiting ? { priorityWait: mode } : {})
+        }
+      : {}),
     trigger,
     workspaceId: automation.workspaceId,
     workspaceDisplayName: operations.getWorkspaceDisplayName(automation.workspaceId),
@@ -232,7 +251,14 @@ export function updateAutomationRun(
   if ('ignored' in guarded) {
     return guarded.ignored
   }
-  const { errorCode: _c, errorParams: _p, providerDetail: _d, ...current } = guarded.previous
+  const {
+    errorCode: _c,
+    errorParams: _p,
+    providerDetail: _d,
+    priorityWait: _wait,
+    lowPriority,
+    ...current
+  } = guarded.previous
   const now = Date.now()
   const workspaceId = result.workspaceId ?? current.workspaceId
   const workspaceDisplayName = Object.hasOwn(result, 'workspaceDisplayName')
@@ -240,7 +266,11 @@ export function updateAutomationRun(
     : null
   const updated: AutomationRun = {
     ...current,
+    ...((result.lowPriority ?? lowPriority) ? { lowPriority: true } : {}),
     status: result.status,
+    ...(result.status === 'pending' && result.priorityWait
+      ? { priorityWait: result.priorityWait }
+      : {}),
     sessionKind: result.sessionKind ?? current.sessionKind,
     chatSessionId: Object.hasOwn(result, 'chatSessionId')
       ? (result.chatSessionId ?? null)
@@ -272,7 +302,7 @@ export function updateAutomationRun(
         ? guarded.previous.error
         : (result.error ?? null),
     ...resultErrorCodeFields(result, guarded.previous),
-    startedAt: current.startedAt ?? now,
+    startedAt: result.status === 'pending' ? current.startedAt : (current.startedAt ?? now),
     dispatchedAt:
       result.status === 'dispatched' ? (result.dispatchedAt ?? now) : current.dispatchedAt,
     ...(result.handledInTurn ? { handledInTurn: true as const } : {}),

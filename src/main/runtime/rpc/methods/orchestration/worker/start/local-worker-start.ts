@@ -1,3 +1,8 @@
+import { coordinatorKeepOpenByDefault } from './worker-keep-open-default'
+import { botOfSession } from '../../../../../../bots/chats/bot-session-tabs'
+import { waitingForPriority } from '../../../../../orchestration/db/worker-dispatch/worker-awaiting-agent-stage'
+import { startPriorityWorker, type QueuedLaunch } from './priority-worker-start'
+import { workerJobPriority } from '../../../bots/items/worker-origin'
 import { createLocalWorkerStartDispatch } from './local-worker-start-dispatch'
 import { resolveLocalWorkerStartLaunch } from './launch/worker-opencode-model-preflight'
 import { resolveDispatchCallerWorktreeId } from '../../orchestration-caller-workspace'
@@ -107,7 +112,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     reopensTerminal: followUp?.reopensTerminal,
     resolvedLaunch
   })
-  let { mode } = preflight
+  const { mode } = preflight
   const { warning: retryLaunchWarning } = preflight
   if (followUp?.retainedChat) {
     await runtime.ensureStructuredAgentSessionHost()
@@ -118,8 +123,48 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
         receipt: reusedWorkerLaunchReceipt(runtime, preflight.launch.receipt, terminal)
       }
     : preflight.launch
-  const { run, started, retained, effects } = createLocalWorkerStartDispatch(args, {
-    params,
+  const origin =
+    params.origin ??
+    (!followUp && params.retryOf
+      ? (db.dispatches.getDispatchContextById(params.retryOf)?.origin_ref ?? undefined)
+      : undefined)
+  const priority = followUp
+    ? undefined
+    : origin
+      ? await workerJobPriority(runtime, { ...params, origin })
+      : params.priority
+  const effective = { ...params, origin, priority: priority === 'normal' ? undefined : priority }
+  if (
+    priority === 'low' &&
+    !params.keepOpen &&
+    callerSession?.kind !== 'peer' &&
+    coordinatorKeepOpenByDefault(
+      db,
+      requestedWorktree,
+      {
+        orcaSessionId: coordinator?.orcaSessionId ?? null,
+        creatorDispatchId: args.helperCreator?.id ?? null
+      },
+      (sessionId) => botOfSession(runtime.bots, sessionId) !== null
+    )
+  ) {
+    effective.keepOpen = true
+  }
+  const plan: QueuedLaunch = {
+    params: { ...effective, spec: undefined },
+    requestedWorktree,
+    creationTarget,
+    resolvedWorktree,
+    mode,
+    parentPermission: args.parentPermission,
+    agent,
+    launch,
+    retryLaunchWarning,
+    since: Date.now()
+  }
+  const accepted = createLocalWorkerStartDispatch(args, {
+    params: effective,
+    queuedLaunch: priority === 'low' ? plan : undefined,
     requestedWorktree,
     createsWorktree,
     mode,
@@ -128,6 +173,56 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
     agent,
     launchReceipt: launch.receipt
   })
+  const launchAccepted = () =>
+    launchAcceptedWorker(runtime, db, accepted, plan, recordStart, followUp, orchestrationMutation)
+  return priority === 'low'
+    ? startPriorityWorker(
+        runtime,
+        db,
+        {
+          dispatchId: accepted.started.dispatch.id,
+          taskId: accepted.started.task.id,
+          runId: accepted.run.id
+        },
+        plan,
+        launchAccepted
+      )
+    : launchAccepted()
+}
+
+type AcceptedWorker = ReturnType<typeof createLocalWorkerStartDispatch>
+
+export async function launchAcceptedWorker(
+  runtime: LocalWorkerStartRequest['runtime'],
+  db: LocalWorkerStartRequest['db'],
+  { run, started, retained, effects }: AcceptedWorker,
+  plan: QueuedLaunch,
+  recordStart: Awaited<ReturnType<typeof prepareWorkerStartCard>>,
+  followUp?: LocalWorkerStartRequest['followUp'],
+  orchestrationMutation?: LocalWorkerStartRequest['orchestrationMutation']
+): Promise<unknown> {
+  const { requestedWorktree, creationTarget, resolvedWorktree, agent, launch, retryLaunchWarning } =
+    plan
+  let { mode } = plan
+  const params = { ...plan.params, spec: started.task.spec }
+  const terminal = params.terminal && resolveDispatchAssigneeParty(params.terminal, db)
+  const chat = terminal ? chatAssigneeOf(terminal) : null
+  if (waitingForPriority(started.worker)) {
+    const placed = db.lifecycle.transitionLifecycle({
+      entity: 'worker',
+      id: started.dispatch.id,
+      from: 'starting',
+      fromWorkerStage: 'priority_admitted',
+      to: 'starting',
+      projection: {
+        stage: 'priority_placing'
+      }
+    })
+    if (!placed.changed) {
+      return
+    }
+    db.workerDockSources?.changedDispatch(started.dispatch.id)
+  }
   releaseRetriedWorkerTerminal(runtime, db, params)
   if (params.terminal) {
     getWorkerTerminalAutoReleaseScheduler(runtime).holdForStart(
@@ -165,7 +260,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
       workerAddress: terminalHandle,
       task: task.spec,
       agent: agent ?? null,
-      followUp: args.followUp && { of: args.followUp.of, reopened: Boolean(placed?.reopened) }
+      followUp: followUp && { of: followUp.of, reopened: Boolean(placed?.reopened) }
     })
   }
   try {
@@ -181,7 +276,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
       orchestrationRunId: run.id,
       resolvedWorktree,
       mode,
-      parentPermission: args.parentPermission,
+      parentPermission: plan.parentPermission,
       agent,
       launch,
       effects,
@@ -233,7 +328,7 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
         : undefined
     const warning = joinWorkerStartWarnings(retryLaunchWarning, placement.warning)
     const awaitingReceipt = { runId: run.id, taskId: task.id, launch: placed.launch, mode, warning }
-    const bindTerminal = createWorkerTerminalBinder({
+    const bind = createWorkerTerminalBinder({
       runtime,
       setupStage,
       authority,
@@ -242,6 +337,14 @@ export async function startLocalWorker(args: LocalWorkerStartRequest): Promise<u
       retained,
       reusedProcess
     })
+    let retain = params.keepOpen && !external && waitingForPriority(started.worker)
+    const bindTerminal = () => {
+      bind()
+      if (retain) {
+        retain = false
+        db.terminalArchives.retainWorkerTerminalResource(started.dispatch.id)
+      }
+    }
     if (placement.startupPromptCarried) {
       bindTerminal()
     }

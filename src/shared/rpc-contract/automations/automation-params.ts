@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { JOB_PRIORITIES } from '../../job-priority'
 import { lazyZodSchema } from '../../schema/lazy-zod-schema'
 import { ChoicePatch, OptionKey } from '../agent-launch/agent-launch-settings-params'
 import { AGENT_PERMISSION_CHOICES } from '../../agent-launch/permissions/tui-agent-permission-choice'
@@ -108,6 +109,7 @@ export const AutomationCreate = lazyZodSchema(() =>
       creationKey: OptionalString,
       name: requiredString('Missing automation name'),
       prompt: requiredString('Missing automation prompt'),
+      priority: z.enum(JOB_PRIORITIES).optional(),
       precheck: AutomationPrecheck,
       agentId: TuiAgent,
       extraAgentArgs: ExtraAgentArgs,
@@ -146,6 +148,7 @@ export const AutomationUpdateFields = lazyZodSchema(() =>
     .object({
       name: OptionalString,
       prompt: OptionalString,
+      priority: z.enum(JOB_PRIORITIES).optional(),
       precheck: AutomationPrecheck,
       agentId: TuiAgent.optional(),
       extraAgentArgs: ExtraAgentArgs,

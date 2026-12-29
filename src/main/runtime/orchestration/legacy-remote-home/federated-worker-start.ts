@@ -94,6 +94,13 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
       `Connected server ${server.name} does not support orchestration federation.`
     )
   }
+  if (params.priority && params.priority !== 'normal') {
+    throw new OrchestrationError(
+      'capability_unsupported',
+      `Update Orca on ${server.name} to use worker priority. No worker was started.`,
+      { effectsApplied: false }
+    )
+  }
   const launchPlan = resolveFederatedWorkerLaunchPreferences({
     params,
     createsWorktree,

@@ -45,6 +45,8 @@ const SESSION_EVIDENCE_METHODS: ReadonlySet<string> = new Set([
 ])
 
 const NAMES_ANY_CALLER: ReadonlySet<string> = new Set([
+  'automation.runNow',
+  'automation.rerun',
   'terminal.create',
   'terminal.split',
   'bots.update',

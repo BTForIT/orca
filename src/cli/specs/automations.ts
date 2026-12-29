@@ -19,9 +19,23 @@ const AUTOMATION_TARGET_FLAGS = [
 const AUTOMATION_SCHEDULE_FLAGS = ['trigger', 'schedule', 'time', 'day', 'timezone']
 const AUTOMATION_PRECHECK_FLAGS = ['precheck', 'precheck-timeout']
 const AUTOMATION_STATE_SWITCHES = ['enabled', 'disabled', 'reuse-session', 'fresh-session']
-const AUTOMATION_STATE_FLAGS = [...AUTOMATION_STATE_SWITCHES, 'missed-run-grace-minutes']
+const AUTOMATION_STATE_FLAGS = [
+  ...AUTOMATION_STATE_SWITCHES,
+  'priority',
+  'missed-run-grace-minutes'
+]
 
 export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
+  {
+    path: ['automations', 'low-priority'],
+    summary: 'Read or change how this host starts low-priority work',
+    usage: 'orca automations low-priority [--mode run|slow|hold] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'mode'],
+    notes: [
+      'Run starts all jobs. Slow runs one low job at a time. Hold pauses new low jobs.',
+      'Only the owner can change this outside a bot chat. Running jobs keep going.'
+    ]
+  },
   {
     path: ['automations', 'list'],
     summary: 'List scheduled Orca automations',
@@ -44,7 +58,7 @@ export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
     summary: 'Create a scheduled Orca automation',
     rootHelp: { section: 'Automations' },
     usage:
-      'orca automations create --name <name> (--trigger <preset|cron|rrule> | --on "<source>.<event> ..."... | --once --by <time> with --bot) --prompt <text> (--provider <agent> [--setup run|skip] [--repo <selector>|--workspace <selector>|--project <id-or-name> [--host <host>]|--project-host-setup <id>] | --bot <name> [--agent <agent> [--model <id>] [--effort <level>]] [--runs-in new|chat|chat:<id>] [--results-to chat|thread|owner|none|channel:<channel>] [--once [--by <time>]] [--item <n>]) [--precheck <command>] [--json]',
+      'orca automations create --name <name> (--trigger <preset|cron|rrule> | --on "<source>.<event> ..."... | --once --by <time> with --bot) --prompt <text> (--provider <agent> [--setup run|skip] [--repo <selector>|--workspace <selector>|--project <id-or-name> [--host <host>]|--project-host-setup <id>] | --bot <name> [--agent <agent> [--model <id>] [--effort <level>]] [--runs-in new|chat|chat:<id>] [--results-to chat|thread|owner|none|channel:<channel>] [--once [--by <time>]] [--item <n>]) [--precheck <command>] [--priority high|normal|low] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'item',
@@ -68,6 +82,7 @@ export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
     ],
     booleanFlags: ['once'],
     notes: [
+      'Use --priority low for work you came up with yourself. Never use low for client work, alarms or work the owner requested.',
       '--trigger accepts a preset: hourly, daily, weekdays or weekly (--time HH:MM, default 09:00; --day 0-6 for weekly, default 1 = Monday), e.g. --trigger daily --time 08:30. Or a 5-field cron expression, e.g. --trigger "*/10 * * * *" (every 10 minutes) or "0 9 * * 1-5" (weekdays at 9:00). Or an RRULE: FREQ=HOURLY with BYMINUTE (FREQ=HOURLY;BYMINUTE=15), FREQ=DAILY with BYHOUR and BYMINUTE (FREQ=DAILY;BYHOUR=9;BYMINUTE=0), or FREQ=WEEKLY with BYDAY, BYHOUR and BYMINUTE (FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;BYMINUTE=0), with no RRULE: prefix, DTSTART, UNTIL or COUNT. Times are the host\'s local time unless --timezone names a zone.',
       TRIGGER_REPEATS_NOTE,
       'When --repo is omitted, the CLI uses the enclosing Orca worktree when one can be resolved from cwd.',
@@ -136,7 +151,7 @@ export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
     summary: 'Edit an Orca automation',
     rootHelp: { section: 'Automations' },
     usage:
-      'orca automations edit <id> [--name <name>] [--trigger <preset|cron|rrule|none>] [--on "<source>.<event> ..."|none]... [--setup run|skip] [--agent <agent>|bot] [--model <id>] [--effort <level>] [--runs-in new|chat|chat:<id>] [--results-to chat|thread|owner|none|channel:<channel>|linear:<issue>] [--once [--by <time>]] [--json]',
+      'orca automations edit <id> [--name <name>] [--trigger <preset|cron|rrule|none>] [--on "<source>.<event> ..."|none]... [--setup run|skip] [--agent <agent>|bot] [--model <id>] [--effort <level>] [--runs-in new|chat|chat:<id>] [--results-to chat|thread|owner|none|channel:<channel>|linear:<issue>] [--once [--by <time>]] [--priority high|normal|low] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'id',
@@ -161,6 +176,7 @@ export const AUTOMATION_COMMAND_SPECS: CommandSpec[] = [
     positionalArgs: ['id'],
     repeatableFlags: ['on'],
     notes: [
+      'Use --priority low for work you came up with yourself. Never use low for client work, alarms or work the owner requested.',
       "--on replaces the bot automation's events; --on none removes them. --trigger none removes the schedule, leaving its events.",
       '--runs-in and --results-to change where a bot automation runs and where its results go, as on create; the automation keeps its id and run history.',
       THREAD_RESULTS_NOTE,

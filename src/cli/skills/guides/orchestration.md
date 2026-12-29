@@ -26,6 +26,8 @@ If asked, quote the settings line or report unknown. Never infer effort from num
 
 ## Recipe
 
+Use `--item` to inherit priority or `--priority low` without an item for work you came up with yourself. Never use low for client work, alarms or work the owner requested. Answers and mail go through immediately, so resumed jobs can overlap in Slow and new low jobs wait until all active low jobs finish.
+
 `ORCA` stands for the executable you used to run `skills get`; type it in its
 place and use it for every command.
 

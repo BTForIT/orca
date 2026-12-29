@@ -24,6 +24,9 @@ export function guardAutomationRunUpdate(
   ) {
     throw new AutomationRunNotFoundError()
   }
+  if (result.priorityWait && previous.status !== 'pending') {
+    return { ignored: markAutomationRunResultIgnored(previous) }
+  }
   if (result.cancel) {
     if (isFinalAutomationRunStatus(previous.status)) {
       return { ignored: markAutomationRunResultIgnored(previous) }

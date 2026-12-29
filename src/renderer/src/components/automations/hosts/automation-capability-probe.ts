@@ -3,6 +3,7 @@ import type {
   AutomationUpdateInput
 } from '../../../../../shared/automations/automation-definition'
 import {
+  JOB_PRIORITY_RUNTIME_CAPABILITY,
   AUTOMATION_LAUNCH_SETUP_RUNTIME_CAPABILITY,
   AUTOMATION_SURFACE_RUNTIME_CAPABILITY,
   AUTOMATION_OWNER_FENCING_RUNTIME_CAPABILITY,
@@ -195,6 +196,14 @@ export async function prepareAutomationLaunchSetup<
   input: T,
   freshStatus?: CapabilityStatus
 ): Promise<Omit<T, 'launchSetupPatch'> & Pick<AutomationCreateInput, 'launchSetupPatch'>> {
+  if (authority.kind === 'runtime' && input.priority && input.priority !== 'normal') {
+    freshStatus ??= await startCapabilityProbe(authority)
+    if (!freshStatus.capabilities?.includes(JOB_PRIORITY_RUNTIME_CAPABILITY)) {
+      throw new AutomationHostScopeUnsupportedError(
+        'Update Orca on the destination host to use automation priority. No automation was changed.'
+      )
+    }
+  }
   const { launchSetupPatch, ...legacy } = input
   if (launchSetupPatch === undefined) {
     await assertExtraAgentArgsSupported(authority, input.extraAgentArgs, freshStatus)

@@ -14,6 +14,9 @@ import { AutomationMissedRunGraceField } from './AutomationMissedRunGraceField'
 import { AutomationPrecheckFields } from './AutomationPrecheckFields'
 import AutomationProjectCombobox from './AutomationProjectCombobox'
 import { AutomationSchedulePicker } from './AutomationSchedulePicker'
+import { JOB_PRIORITIES } from '#shared/job-priority'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { jobPriorityLabel } from '../job-priority-label'
 import { AutomationSessionField } from './AutomationSessionField'
 import { AutomationSetupDecisionField } from './AutomationSetupDecisionField'
 import { AutomationWorkspaceField } from './AutomationWorkspaceField'
@@ -160,6 +163,35 @@ export function AutomationEditorSettingsSidebar({
       />
     </Field>
   )
+  const priorityLabel = t('auto.components.automations.priority.label', 'Priority')
+  const priorityPicker = (
+    <Field
+      className="mb-4"
+      labelClassName={AUTOMATION_EDITOR_SECTION_LABEL_CLASS}
+      label={priorityLabel}
+    >
+      <ToggleGroup
+        type="single"
+        aria-label={priorityLabel}
+        spacing={1}
+        value={draft.priority ?? 'normal'}
+        onValueChange={(value) => {
+          const priority = JOB_PRIORITIES.find((level) => level === value)
+          if (priority) {
+            onDraftChange((current) => ({ ...current, priority }))
+          }
+        }}
+        size="sm"
+        variant="segmented-card"
+      >
+        {JOB_PRIORITIES.map((level) => (
+          <ToggleGroupItem key={level} value={level}>
+            {jobPriorityLabel(t, level)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Field>
+  )
   const schedulePicker = (label: string, onSetUpEvents?: () => void) => (
     <Field className="mb-4" labelClassName={AUTOMATION_EDITOR_SECTION_LABEL_CLASS} label={label}>
       <AutomationSchedulePicker
@@ -183,6 +215,7 @@ export function AutomationEditorSettingsSidebar({
     return (
       <aside className={SETTINGS_SIDEBAR_CLASS}>
         {targetPicker}
+        {priorityPicker}
         {schedulePicker(
           t('automations.botTarget.when', 'When'),
           askInChat
@@ -269,6 +302,7 @@ export function AutomationEditorSettingsSidebar({
           </div>
         ) : null}
         {targetPicker}
+        {priorityPicker}
         <div className="mb-4">
           <AutomationWorkspaceField
             invalid={workspaceInvalid}
