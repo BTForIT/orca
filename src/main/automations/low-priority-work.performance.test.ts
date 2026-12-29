@@ -1,4 +1,3 @@
-import * as workerPresence from '../runtime/orchestration/db/worker-presence/worker-presence-store'
 import { reportWorkerStopsAcrossRestart } from '../runtime/orchestration/workers/turn-stops/restart-worker-stop-report'
 // Held workers previously performed a writer-side SQLite read per dispatch on every tick.
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -46,14 +45,10 @@ it('restores and observes waiting workers without per-dispatch writer reads', as
           queue.forget(receipt.dispatchId)
         }
         await store.flushPendingOrThrowAsync({ drainToStableGeneration: true })
-        io.spy('sql', workerPresence, 'readWorkerPresence')
-        io.spy('sql', db.workerDispatches, 'getWorkerDispatch')
-        io.spy('sql', db.dispatches, 'getDispatchContextById')
-        io.spy('sql', db.tasks, 'getTask')
-        io.spy('sql', db.runs, 'getRun')
-        return { queue, runtime, db }
+        const statements = vi.spyOn(db.db, 'prepare')
+        return { queue, runtime, db, statements }
       },
-      async ({ queue, runtime, db }, size) => {
+      async ({ queue, runtime, db, statements }, size) => {
         await reportWorkerStopsAcrossRestart({
           db,
           chats: null,
@@ -66,6 +61,10 @@ it('restores and observes waiting workers without per-dispatch writer reads', as
         })
         await queue.tick()
         expect(queue.waiting).toBe(size)
+        const sql = statements.mock.calls.map(([query]) => query)
+        // In memory the reader runs in place. Only its two batches may read the launch options.
+        expect(sql.filter((q) => q.includes('start_options'))).toHaveLength(2)
+        expect(sql).toHaveLength(9)
       },
       { io, n: 1, ceiling: { sql: 0, rpc: 0, fs: 0 }, cleanup: ({ db }) => db.close() }
     )

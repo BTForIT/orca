@@ -39,7 +39,6 @@ export function workerSurfaceFactory(
     args.db.workerStages.recordWorkerStage({
       dispatchId: args.dispatchId,
       stage: 'terminal_creating',
-      carriesBrief: Boolean(startupPrompt),
       worktreeId,
       effects: args.effects
     })

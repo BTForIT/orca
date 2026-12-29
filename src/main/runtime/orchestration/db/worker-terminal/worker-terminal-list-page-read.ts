@@ -1,5 +1,4 @@
 // Electron-free: runs on the orchestration reader thread (or in-place for in-memory test DBs).
-import { holdsLowPrioritySlot } from '../../../../automations/job-admission'
 import type { WorkerTerminalListState } from '../../terminal-authority/release/worker-terminal-ownership'
 import { OrchestrationError } from '../../orchestration-error'
 import type { OrchestrationDbConnection } from '../orchestration-db'
@@ -22,7 +21,7 @@ export type WorkerTerminalInventorySummary = {
 }
 
 export type WorkerTerminalListPageReadArgs =
-  | { mode: 'low_priority'; activeSince: string; purpose: 'observe' | 'restore' }
+  | { mode: 'low_priority'; activeSince: string }
   | {
       mode: 'unpaged'
       runId?: string
@@ -81,24 +80,7 @@ export function readWorkerTerminalListPage(
         : { runId: args.runId, terminalState: args.terminalState, limit: args.maxSnapshotRows + 1 }
     const rows = listWorkerTerminalResources(connection, options)
     if (args.mode === 'low_priority') {
-      return {
-        kind: 'ok',
-        rows: rows.filter(
-          (row) =>
-            (row.priorityOptions &&
-              (args.purpose === 'restore' || row.workerStage === 'waiting_priority')) ||
-            holdsLowPrioritySlot({
-              kind: 'worker',
-              state: row.workerState,
-              stage: row.workerStage,
-              lowPriority: row.lowPriority === true,
-              waitingForPerson: row.pendingApproval || row.pendingInput,
-              presence: row.priorityPresence,
-              fence: row.priorityFence,
-              stale: row.priorityStale
-            })
-        )
-      }
+      return { kind: 'ok', rows }
     }
     if (rows.length > args.maxSnapshotRows) {
       return {

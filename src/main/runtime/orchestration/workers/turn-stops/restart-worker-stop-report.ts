@@ -66,18 +66,11 @@ const CUT_BY: Record<StructuredAgentSessionRestartCut['cause'], string> = {
   update: 'Orca restarted to update during its turn'
 }
 
-export function openDispatchIds(db: OrchestrationDb, scan?: { hasPriority: boolean }): string[] {
-  // Detect demand in the existing scan. Ordinary starts need no asynchronous recovery.
-  const query = scan
-    ? `SELECT d.id, instr(w.start_options, '"queuedLaunch"') OR instr(w.start_options, '"priority"') AS priority
-         FROM dispatch_contexts d LEFT JOIN worker_dispatches w ON w.dispatch_id = d.id
-        WHERE d.status IN ('pending', 'dispatched')`
-    : "SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')"
-  const rows = db.db.prepare(query).all()
-  if (scan) {
-    scan.hasPriority = rows.some((row) => row.priority)
-  }
-  return rows.flatMap((row) => (typeof row.id === 'string' ? [row.id] : []))
+export function openDispatchIds(db: OrchestrationDb): string[] {
+  return db.db
+    .prepare("SELECT id FROM dispatch_contexts WHERE status IN ('pending', 'dispatched')")
+    .all()
+    .flatMap((row) => (typeof row.id === 'string' ? [row.id] : []))
 }
 
 /** A chat worker Orca did not continue: reported as the restart left it, never as an idle finish. */
@@ -314,7 +307,7 @@ async function restorePriorityStarts(
   recover: NonNullable<RestartWorkerStopReportDeps['recoverPriorityWorkers']>
 ): Promise<Set<string>> {
   const skipped = new Set<string>()
-  const rows = await activeLowWorkers(db, 'restore')
+  const rows = await activeLowWorkers(db)
   for (const [id, row] of rows) {
     if (row.priorityOptions) {
       skipped.add(id)
@@ -351,10 +344,9 @@ export async function reportWorkerStopsAcrossRestart(
   let initialDispatchIds: string[]
   let unplaced: Set<string>
   try {
-    const scan = { hasPriority: false }
-    const ids = openDispatchIds(db, deps.recoverPriorityWorkers ? scan : undefined)
+    const ids = openDispatchIds(db)
     unplaced =
-      scan.hasPriority && deps.recoverPriorityWorkers
+      ids.length && deps.recoverPriorityWorkers
         ? await restorePriorityStarts(db, deps.recoverPriorityWorkers)
         : new Set()
     initialDispatchIds = ids.filter((id) => !unplaced.has(id))

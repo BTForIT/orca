@@ -1,3 +1,4 @@
+import { lowPriorityWork } from '../low-priority-work'
 import { botAutomationPrecheckEnv, type BotPrecheckHomeOf } from './bot-automation-precheck-env'
 import { failedPrecheckResult, runAutomationPrecheck } from './precheck-runner'
 import { isDeepStrictEqual } from 'node:util'
@@ -165,6 +166,14 @@ export async function requestAutomationDispatch(
     return refuse(stopped)
   }
   if (ctx.beforeClaim) {
+    const queue = lowPriorityWork(ctx.store)
+    if (
+      queue.needsRefresh &&
+      !run.ownerRun &&
+      ctx.store.listAutomations().some((a) => a.id === automation.id && a.priority === 'low')
+    ) {
+      await queue.refreshSuspended()
+    }
     run = readRun()
     if (run.status !== 'pending') {
       return returnDurable(run)

@@ -38,28 +38,42 @@ const submitted = new Set([
 ])
 
 export function holdsLowPrioritySlot(job: ActiveJob): boolean {
+  return jobActivity(job) === true
+}
+
+export function jobActivity(job: ActiveJob): boolean | 'suspended' {
   if (job.kind === 'look') {
     return job.startedAt !== undefined && job.endedAt === undefined
   }
-  if (!job.lowPriority || job.waitingForPerson) {
+  if (!job.lowPriority) {
     return false
   }
   if (job.kind === 'automation') {
-    return job.status === 'dispatching' || job.status === 'dispatched'
+    return (
+      (job.status === 'dispatching' || job.status === 'dispatched') &&
+      (job.waitingForPerson ? 'suspended' : true)
+    )
   }
-  // The start warning uses the rest mailbox but does not establish that a turn ended.
-  if (
-    job.presence &&
-    job.presence !== 'working' &&
-    !(job.presence === 'resting' && job.fence === 'start-unconfirmed')
-  ) {
+  if (job.stale || job.presence === 'gone' || job.stage === 'waiting_priority') {
     return false
   }
   if (job.state === 'start_unknown') {
-    return submitted.has(job.stage ?? '') && !job.stale
+    if (job.stage === 'submit_withheld') {
+      return 'suspended'
+    }
+    if (!submitted.has(job.stage ?? '')) {
+      return false
+    }
+  } else if (job.state !== 'starting' && job.state !== 'ready') {
+    return false
   }
-  if (job.state === 'starting') {
-    return job.stage !== 'waiting_priority' && !job.stale
+  // The start warning uses the rest mailbox but does not establish that a turn ended.
+  if (
+    job.waitingForPerson ||
+    job.presence === 'prompt' ||
+    (job.presence === 'resting' && job.fence !== 'start-unconfirmed')
+  ) {
+    return 'suspended'
   }
-  return job.state === 'ready' && !job.stale
+  return true
 }

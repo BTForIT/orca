@@ -1,3 +1,4 @@
+import { recoverablePlacement } from './worker-awaiting-agent-stage'
 import { OrchestrationStore } from '../orchestration-store'
 import type { WorkerDispatchRow, WorkerDispatchState } from '../orchestration-records'
 import { OrchestrationError } from '../../orchestration-error'
@@ -7,7 +8,6 @@ export class WorkerStageStore extends OrchestrationStore {
   recordWorkerStage(params: {
     dispatchId: string
     stage: string
-    carriesBrief?: boolean
     worktreeId?: string
     terminalHandle?: string
     setupState?: string
@@ -25,10 +25,8 @@ export class WorkerStageStore extends OrchestrationStore {
         )
       }
       let startOptions = current.start_options
-      if (
-        (params.terminalHandle || params.carriesBrief) &&
-        startOptions.includes('"queuedLaunch"')
-      ) {
+      // From the first placement effect, use ordinary restart settlement and never replay a brief.
+      if (recoverablePlacement(current)) {
         const { queuedLaunch: _placed, ...options } = JSON.parse(startOptions)
         startOptions = JSON.stringify(options)
       }

@@ -1,4 +1,4 @@
-import { holdsLowPrioritySlot } from './job-admission'
+import { holdsLowPrioritySlot, jobActivity } from './job-admission'
 import { lowPriorityWork } from './low-priority-work'
 import { AutomationDispatchCancelledError } from './dispatch/automation-dispatch-cancelled-error'
 import type { Store } from '../persistence/loading-store/store'
@@ -392,15 +392,12 @@ export class AutomationService {
           this.lowJobs.delete(run.id)
           return false
         }
+        const { status, lowPriority } = current
+        const waitingForPerson =
+          status === 'dispatched' && (await this.opts.waitingForPerson?.(current))
         return (
-          current.status === 'pending' ||
-          holdsLowPrioritySlot({
-            kind: 'automation',
-            lowPriority: current.lowPriority,
-            status: current.status,
-            waitingForPerson:
-              current.status === 'dispatched' && (await this.opts.waitingForPerson?.(current))
-          })
+          status === 'pending' ||
+          jobActivity({ kind: 'automation', status, lowPriority, waitingForPerson })
         )
       }
     }

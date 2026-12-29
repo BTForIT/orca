@@ -2,10 +2,11 @@ import { mayStartNow, type PriorityRequest } from './job-admission'
 import type { LowPriorityMode } from '#shared/job-priority'
 
 type Host = { getSettings(): { lowPriorityWork?: LowPriorityMode } }
+type Activity = boolean | 'suspended'
 type Job = {
   id: string
   since: number
-  active: (pass: object) => boolean | Promise<boolean>
+  active: (pass: object) => Activity | Promise<Activity>
   start: () => void
   skipOnHold?: () => void
   waiting?: (pass: object) => 'keep' | 'remove' | 'promote' | Promise<'keep' | 'remove' | 'promote'>
@@ -28,15 +29,16 @@ export class LowPriorityWork {
   private restoring = false
   private readonly pending = new Map<string, Job>()
   private readonly running = new Map<string, Job>()
+  private readonly suspended = new Map<string, Job>()
 
   constructor(readonly mode: () => LowPriorityMode) {}
 
   has(id: string): boolean {
-    return this.pending.has(id) || this.running.has(id)
+    return this.pending.has(id) || this.running.has(id) || this.suspended.has(id)
   }
 
   get idle(): boolean {
-    return this.pending.size === 0 && this.running.size === 0
+    return this.pending.size === 0 && this.running.size === 0 && this.suspended.size === 0
   }
 
   get waiting(): number {
@@ -44,7 +46,7 @@ export class LowPriorityWork {
   }
 
   enqueue(job: Job, request: PriorityRequest = { priority: 'low' }): boolean {
-    if (this.running.has(job.id)) {
+    if (this.running.has(job.id) || this.suspended.has(job.id)) {
       return false
     }
     this.pending.set(job.id, job)
@@ -76,8 +78,9 @@ export class LowPriorityWork {
     }
   }
 
-  track(job: Job): void {
-    this.running.set(job.id, job)
+  track(job: Job, suspended = false): void {
+    const entries = suspended ? this.suspended : this.running
+    entries.set(job.id, job)
   }
 
   private launch(job: Job): void {
@@ -89,6 +92,7 @@ export class LowPriorityWork {
   forget(id: string): void {
     this.pending.delete(id)
     this.running.delete(id)
+    this.suspended.delete(id)
   }
 
   finish(id: string): void {
@@ -107,7 +111,23 @@ export class LowPriorityWork {
     }
   }
 
+  get needsRefresh(): boolean {
+    return this.suspended.size > 0 && this.mode() === 'slow'
+  }
+
+  async refreshSuspended(): Promise<void> {
+    await this.observe(this.suspended, [...this.suspended], {})
+  }
+
   drain(): void {
+    if (this.needsRefresh && this.pending.size && !this.running.size && !this.restoring) {
+      void this.refreshSuspended().then(() => this.admit())
+    } else {
+      this.admit()
+    }
+  }
+
+  private admit(): void {
     if (this.restoring) {
       return
     }
@@ -133,6 +153,7 @@ export class LowPriorityWork {
   async tick(): Promise<void> {
     const pass = {}
     const running = [...this.running]
+    const suspended = [...this.suspended]
     // A provisional promotion may requeue itself while the item read is in flight.
     const pending = [...this.pending]
     for (const [id, job] of pending) {
@@ -149,15 +170,31 @@ export class LowPriorityWork {
         this.launch(job)
       }
     }
-    for (const [id, job] of running) {
+    await this.observe(this.running, running, pass)
+    await this.observe(this.suspended, suspended, pass)
+    this.admit()
+  }
+
+  private async observe(
+    source: Map<string, Job>,
+    entries: [string, Job][],
+    pass: object
+  ): Promise<void> {
+    for (const [id, job] of entries) {
+      let activity: Activity
       try {
-        if (!(await job.active(pass)) && this.running.get(id) === job) {
-          this.running.delete(id)
-        }
+        activity = await job.active(pass)
       } catch (error) {
         console.warn('[priority] Could not observe job', error)
+        activity = true
+      }
+      if (source.get(id) !== job) {
+        continue
+      }
+      source.delete(id)
+      if (activity) {
+        this.track(job, activity === 'suspended')
       }
     }
-    this.drain()
   }
 }
